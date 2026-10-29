@@ -1,0 +1,86 @@
+# Project Memory: AstroSage
+
+## Purpose & Architecture
+AstroSage is an offline-capable, standalone planetarium and astronomy experience built on a Swiss editorial design grid (`DESIGN.md`). It provides two primary modes of exploration:
+1. **Interactive AI**: Speech-to-speech conversational exploration of astrophysics, cosmology, and deep space imagery using local `astrosage:8b` via Ollama, local Whisper speech recognition (MLX/faster-whisper), Kokoro neural TTS, and dynamic multi-tier visual telemetry with live full-viewport observatory imagery and lightbox modal inspection.
+2. **Interactive Trivia**: Fully voiced astronomy trivia with pre-game difficulty selection via voice command, timed 10-second answering windows, score keeping with streak multipliers, dedicated completion milestone screens, unique astronomical titles, persistent leaderboard, and a centered, high-legibility Swiss layout.
+
+## Tech Stack
+- **Frontend**: React 18, Vite, Lucide Icons, Swiss editorial styling in CSS (`Archivo` font, custom design tokens, strict 100vh viewport constraint).
+- **Backend**: Python 3.14 / FastAPI, Uvicorn, SQLite3 (`cache/trivia.sqlite3`), Kokoro ONNX neural TTS (`hexgrad/Kokoro-82M`, voice `af_heart`), local MLX Whisper STT (dysarthric speech handling preserved), daily knowledge harvester (`services/harvester.py`), CU Boulder & Fiske Planetarium knowledge base (`services/cu_knowledge.py`), NASA Image and Video Library API integration, Wikimedia Commons API.
+- **Desktop Runtime**: Electron 32+, packaged as relocatable native macOS app (`.app` / `.dmg`) and Windows portable bundle (`.zip`).
+
+## User Name / Callsign Entry & Leaderboard System
+- **Callsign Registration Screen**:
+  - Presented before difficulty selection when beginning an expedition.
+  - **Strict Constraint**: The input field **MUST NOT be pre-filled**. Always mounts with `""` (empty string) and clean placeholder `"Enter your name or callsign..."`.
+  - Supports keyboard `[Enter]`, button click, or "Explore as Guest".
+  - Callsign is displayed in the top navigation bar and in-game HUD (`👤 Explorer: [Name]`) with a 1-click `(change)` link.
+- **Unique Astronomical Title Engine (`leaderboard.js`)**:
+  - Dynamically computes an appreciative, unique title formatting the user's name in brackets: `<Unique Astro Title> [<User Name>]` (e.g. `Supernova Pioneer [Ritvik]`, `Quasar Cartographer [Ritvik]`, `Fiske Dome Luminary [Ritvik]`, `LASP Deep Space Specialist [Ritvik]`).
+  - Factors in accuracy, round points, and CU Boulder mastery.
+- **Persistent Hall of Fame Leaderboard**:
+  - Stored in `localStorage` (`astrosage-trivia-leaderboard-v2`).
+  - Displays top explorers with rank medals (🥇, 🥈, 🥉, #4, #5), title, score, and accuracy.
+  - Highlights current user with glowing row accent and "You" badge.
+- **Post-Trivia Excitement & Motivation**:
+  - Dedicated milestone screen featuring glowing Cosmic Distinction badge, large Astro Title banner, user rank badge, appreciative congratulatory text celebrating CU Boulder & astrophysics pursuit, 4 compact metric cards, CU knowledge badge, and Hall of Fame table.
+
+## No-Scroll 100vh Viewport Architecture
+- **Strict 100vh Viewport Containment**:
+  - The entire application across every screen (Welcome, Callsign Entry, Difficulty Selection, Active Question, Milestone & Leaderboard, and Interactive AI) is contained in `height: 100vh; max-height: 100vh; overflow: hidden;`.
+  - Zero vertical scrollbars are visible or necessary.
+- **Decluttered Information Hierarchy**:
+  - Bulky multi-sentence paragraphs on difficulty cards were eliminated and replaced with crisp, punchy tags (e.g. `★ EASY` · `Stargazer` · `Solar System & Planetary Wonders` · `100 base pts`).
+  - Compact 1-line voice status bar and 1-line keyboard shortcuts hint.
+  - Fluid, buttery smooth CSS transitions (`cubic-bezier(0.16, 1, 0.3, 1)`).
+
+## Voice Engine: `hexgrad/Kokoro-82M`
+- TTS engine standardized on **`hexgrad/Kokoro-82M`** using `kokoro-onnx` with `kokoro-v1.0.onnx` and `voices-v1.0.bin`.
+- Flagship voice set to `af_heart` (with `bm_george` as fallback).
+- Speech-to-text (Whisper) and dysarthric speech transcription pipelines are strictly preserved and untouched.
+
+## CU Boulder Astrophysics & Fiske Planetarium Knowledge + Daily Harvester
+- **Dedicated Knowledge Dossiers (`services/cu_knowledge.py`)**:
+  - Fiske Planetarium: 65ft dome, 8K Digistar 7 projection, Megastar (10M stars), Wallace Fiske endowment.
+  - LASP (Laboratory for Atmospheric and Space Physics): Only academic lab visiting every planet; MAVEN Mars orbiter, Student Dust Counter (SDC on New Horizons), Cassini UVIS (Enceladus geysers), Kepler photometer, TSIS-1 (ISS solar irradiance).
+  - JILA: Bose-Einstein Condensate (Nobel Prize 2001, Cornell & Wieman), Jun Ye's strontium 3D optical lattice atomic clock (1 second error in 30 billion years), Jan Hall optical frequency comb (Nobel Prize 2005).
+  - CASA & Sommers-Bausch Observatory: Hubble Cosmic Origins Spectrograph (COS), 18-inch and 24-inch research telescopes.
+  - 20 Astronaut Alumni: Kalpana Chawla, Scott Carpenter, Ellison Onizuka, Vance Brand, John Grunsfeld (Hubble repair specialist).
+- **Daily Internet Harvester (`services/harvester.py`)**:
+  - Automatically queries arXiv `astro-ph` daily for CU Boulder, LASP, and JILA preprints and NASA discoveries.
+  - Ingests new findings dynamically into the semantic cache and LLM knowledge prompt.
+- **Round Composition**:
+  - Every 6-question round randomly features 1 guaranteed CU Boulder astrophysics question (`cu_slot = random.randint(1, 6)`).
+
+## Speech Interruption & Voice Barge-in Architecture
+- **Interactive AI Barge-in**:
+  - The Web Audio `ScriptProcessor` / `ForegroundGate` continuously monitors microphone input even while the AI assistant is actively speaking (`SPEAKING`, `SPEAKING_TAIL`, `isPlayingAudioRef.current`) or generating (`PROCESSING`).
+  - Upon detecting speech onset (`evidence.onset` exceeding 160ms energy threshold with echo cancellation), the system triggers immediate barge-in:
+    - Audio playback is halted instantly via `currentAudioRef.pause()`, clearing all pending audio turn chunks and queues.
+    - An immediate `{"type": "interrupt"}` message is sent to the backend.
+    - State switches directly to `RECORDING` (`setAppState('RECORDING')`) with notice `"Listening to your question…"`, capturing the user's speech seamlessly.
+  - The backend (`server.py`) cancels any in-flight task upon receiving `{"type": "interrupt"}` or new incoming audio bytes, halts LLM generation and Kokoro synthesis, and acknowledges `{"type": "interrupted"}` before processing the user's new question.
+  - The Stop button (`AcousticDock`) provides manual one-click speech cancellation and immediately primes the microphone in `LISTENING` mode.
+
+## Resilient Trivia WebSocket Session & Auto-Reconnection
+- **`TriviaBank.take` Signature Compatibility**:
+  - Standardized `take(self, session, difficulty='all', cu_only=False, exclude_cu=False, exclude_category=None, category=None, **kwargs)` with `take_cu` alias delegating to `take_cu_question`.
+  - Defensive `try...except` wrappers in `TriviaSession.next()` ensure question selection never raises an uncaught `TypeError` or crashes the WebSocket.
+- **Frontend Auto-Reconnection & Recovery (`useTrivia.js` / `TriviaView.jsx`)**:
+  - Automatically attempts socket reconnection on unexpected drops.
+  - Exposes `actions.current.reconnect()` and renders a visible, prominent `[Reconnect now]` button when `phase === 'disconnected'`, preserving user score and question history.
+
+## Verification Commands
+- **Live WebSocket End-to-End Test**:
+  `cd AstroSage-Web-S2S/backend && ./venv/bin/python3 -c "import asyncio, websockets..."` (Verifies trivia question generation after difficulty selection and Interactive AI speech interruption).
+- **CU Knowledge Unit Tests**:
+  `cd AstroSage-Web-S2S/backend && PYTHONPATH=. ./venv/bin/python3 -m unittest tests.test_cu_knowledge` (4 passing tests).
+- **Professional Kokoro TTS Unit Tests**:
+  `cd AstroSage-Web-S2S/backend && PYTHONPATH=. ./venv/bin/python3 -m unittest tests.test_professional_tts` (4 passing tests).
+- **Visual Relevance & Trivia Unit Tests**:
+  `cd AstroSage-Web-S2S/backend && PYTHONPATH=. ./venv/bin/python3 -m unittest tests/test_visual_relevance.py tests/test_trivia.py` (31 passing tests).
+- **Frontend Build**:
+  `cd AstroSage-Web-S2S/frontend && npm run build` (Vite production build to `dist/`).
+- **Package Mac App**:
+  `cd AstroSage-Web-S2S/desktop && node package.cjs`.

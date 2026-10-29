@@ -1,0 +1,7 @@
+faster-whisper
+pyttsx3
+gradio
+piper-tts
+pygame-ce
+SpeechRecognition
+sounddevice

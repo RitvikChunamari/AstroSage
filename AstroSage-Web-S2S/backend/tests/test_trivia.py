@@ -1,0 +1,203 @@
+import asyncio
+import tempfile
+import time
+import unittest
+from types import SimpleNamespace
+from trivia.bank import TriviaBank, parse_answer, validate
+from trivia.session import TriviaSession
+
+class BankTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory(); self.bank=TriviaBank(self.tmp.name)
+    def tearDown(self): self.bank.db.close(); self.tmp.cleanup()
+    def test_unique_and_persistent_history(self):
+        count=len(self.bank.all()); ids=[]
+        for _ in range(count):
+            q=self.bank.take('visitor-one'); self.assertTrue(validate(q)); ids.append(q['id'])
+        self.assertEqual(len(ids),len(set(ids))); self.assertIsNone(self.bank.take('visitor-one'))
+        self.bank.db.close(); self.bank=TriviaBank(self.tmp.name)
+        self.assertIsNone(self.bank.take('visitor-one'))
+        self.assertIsNotNone(self.bank.take('visitor-two'))
+    def test_duplicate_and_invalid_question_rejected(self):
+        q=self.bank.all()[0]; self.assertFalse(self.bank.add(q))
+        self.assertFalse(validate(dict(q,correct_index=True)))
+        self.assertFalse(validate(dict(q,options=['same']*4)))
+    def test_voice_parser(self):
+        options=['Hydrogen','Helium','Carbon','Oxygen']
+        for phrase,index in [('option 1',0),('Option one.',0),('option two',1),('choice 3',2),('number four',3),('I choose option two',1),('Helium',1)]:
+            self.assertEqual(parse_answer(phrase,options),index,phrase)
+        for phrase in ('option one or two','I do not choose option one','option five','some noise'):
+            self.assertIsNone(parse_answer(phrase,options),phrase)
+    def test_score_is_idempotent(self):
+        q=self.bank.take('visitor-one')
+        res1=self.bank.record('visitor-one',q,True,time_left=10.0)
+        self.assertEqual(res1['score'],1); self.assertEqual(res1['total'],1)
+        self.assertGreater(res1['points'],0); self.assertEqual(res1['streak'],1)
+        res2=self.bank.record('visitor-one',q,False,time_left=0.0)
+        self.assertEqual(res2['score'],1); self.assertEqual(res2['total'],1)
+        self.assertEqual(res2['points'],res1['points'])
+
+    def test_difficulty_filtering(self):
+        for diff in ('easy','medium','hard'):
+            q=self.bank.take(f'visitor-{diff}',difficulty=diff)
+            self.assertIsNotNone(q)
+            self.assertEqual(q['difficulty'],diff)
+        avail_easy=self.bank.available('fresh-user',difficulty='easy')
+        self.assertTrue(all(q['difficulty']=='easy' for q in avail_easy))
+
+    def test_streak_and_scoring(self):
+        q1=self.bank.take('streak-user',difficulty='easy')
+        r1=self.bank.record('streak-user',q1,True,time_left=5.0)
+        self.assertEqual(r1['streak'],1); self.assertEqual(r1['points'],150) # 100 base + 50 speed
+
+        q2=self.bank.take('streak-user',difficulty='medium')
+        r2=self.bank.record('streak-user',q2,True,time_left=0.0)
+        self.assertEqual(r2['streak'],2); self.assertEqual(r2['points'],300) # 150 + 150 base
+
+        q3=self.bank.take('streak-user',difficulty='hard')
+        r3=self.bank.record('streak-user',q3,True,time_left=0.0)
+        # Streak 3 gets 1.25x multiplier on 250 = 312 round points
+        self.assertEqual(r3['streak'],3); self.assertEqual(r3['best_streak'],3)
+        self.assertEqual(r3['points'],612)
+
+        # Wrong answer resets streak to 0, points remain 612
+        q4=self.bank.take('streak-user',difficulty='easy')
+        r4=self.bank.record('streak-user',q4,False)
+        self.assertEqual(r4['streak'],0); self.assertEqual(r4['best_streak'],3)
+        self.assertEqual(r4['points'],612); self.assertEqual(r4['score'],3); self.assertEqual(r4['total'],4)
+
+    def test_reset_score(self):
+        q=self.bank.take('reset-user')
+        self.bank.record('reset-user',q,True,time_left=10.0)
+        self.assertEqual(self.bank.stats('reset-user')['total'],1)
+        cleared=self.bank.reset_score('reset-user')
+        self.assertEqual(cleared['total'],0); self.assertEqual(cleared['points'],0)
+        self.assertEqual(cleared['score'],0); self.assertEqual(cleared['streak'],0)
+
+    def test_cu_astrophysics_questions_present_and_take_cu(self):
+        cu_questions = [q for q in self.bank.all() if q.get('category') == 'CU Astrophysics']
+        self.assertGreaterEqual(len(cu_questions), 6)
+        # Check that take_cu always returns a CU Astrophysics question
+        for _ in range(4):
+            q = self.bank.take_cu('cu-user-test')
+            self.assertIsNotNone(q)
+            self.assertEqual(q.get('category'), 'CU Astrophysics')
+
+class FakeSocket:
+    def __init__(self): self.events=[]; self.audio=[]
+    async def send_json(self,d): self.events.append(d)
+    async def send_bytes(self,d): self.audio.append(d)
+class FakeTTS:
+    async def generate_audio(self,text): return b'RIFF-test'
+
+class SessionTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.tmp=tempfile.TemporaryDirectory(); self.bank=TriviaBank(self.tmp.name); self.ws=FakeSocket()
+        self.s=TriviaSession(self.ws,self.bank,FakeTTS(),lambda *args: SimpleNamespace(status='accepted',text='option two'),None,SimpleNamespace(items=[]),'visitor-test',answer_seconds=.12)
+        await self.s.next(); await self.s.task
+    async def asyncTearDown(self):
+        await self.s.cancel_tasks(); await self.bank.close(); self.tmp.cleanup()
+    async def test_timer_only_starts_after_playback(self):
+        await asyncio.sleep(.15)
+        self.assertEqual(self.s.phase,'reading'); self.assertIsNone(self.s.timer)
+        self.assertFalse(any(e['type']=='answer_window' for e in self.ws.events))
+        await self.s.open_answers(); self.assertEqual(self.s.phase,'answering')
+        await self.s.timer
+        result=next(e for e in self.ws.events if e['type']=='result')
+        self.assertIsNone(result['selected']); self.assertTrue(result['explanation'])
+    async def test_correct_wrong_and_stale_answers(self):
+        await self.s.open_answers(); await self.s.answer(index=self.s.question['correct_index']); await self.s.task
+        self.assertTrue(next(e for e in self.ws.events if e['type']=='result')['correct'])
+        await self.s.answer(index=0)
+        self.assertEqual(len([e for e in self.ws.events if e['type']=='result']),1)
+        old=self.s.question['id']; await self.s.next(); await self.s.task
+        self.assertNotEqual(old,self.s.question['id']); await self.s.open_answers()
+        await self.s.answer(index=(self.s.question['correct_index']+1)%4); await self.s.task
+        self.assertFalse([e for e in self.ws.events if e['type']=='result'][-1]['correct'])
+    async def test_voice_and_invalid_voice(self):
+        await self.s.open_answers(); await self.s.voice(None)
+        task=self.s.task; await task; await self.s.task
+        self.assertEqual(next(e for e in self.ws.events if e['type']=='result')['selected'],1)
+    async def test_invalid_answer_does_not_reset_timer(self):
+        await self.s.open_answers(); deadline=self.s.deadline
+        await self.s.answer(text='option one or two')
+        self.assertEqual(self.s.deadline,deadline); self.assertEqual(self.s.phase,'answering')
+    async def test_paused_disconnect_cancels_work(self):
+        await self.s.open_answers(); self.s.phase='paused'; await self.s.cancel_tasks(); await asyncio.sleep(.15)
+        self.assertFalse(any(e['type']=='result' for e in self.ws.events))
+    async def test_late_answer_is_timeout(self):
+        await self.s.open_answers(); self.s.deadline=time.monotonic()-1
+        await self.s.answer(index=self.s.question['correct_index']); await self.s.task
+        self.assertIsNone(next(e for e in self.ws.events if e['type']=='result')['selected'])
+    async def test_set_difficulty_and_score_reset_events(self):
+        self.assertEqual(self.s.difficulty,'all')
+        self.s.phase='idle'
+        self.s.difficulty='hard'
+        await self.s.next(); await self.s.task
+        self.assertEqual(self.s.question['difficulty'],'hard')
+        await self.s.open_answers(); await self.s.answer(index=self.s.question['correct_index']); await self.s.task
+        stats=self.bank.stats(self.s.session)
+        self.assertEqual(stats['total'],1); self.assertEqual(stats['score'],1); self.assertGreater(stats['points'],0)
+        reset=self.bank.reset_score(self.s.session)
+        self.assertEqual(reset['total'],0); self.assertEqual(reset['points'],0)
+
+    async def test_question_does_not_read_choices_and_no_explanation_audio(self):
+        # Question text should ONLY be the question, no choices appended
+        self.assertEqual(self.s.question_text(), self.s.question['question'])
+        for opt in self.s.question['options']:
+            self.assertNotIn(f"Option 1. {opt}", self.s.question_text())
+        # Answering should NOT generate explanation audio
+        audio_count_before = len(self.ws.audio)
+        await self.s.open_answers()
+        await self.s.answer(index=self.s.question['correct_index'])
+        self.assertEqual(len(self.ws.audio), audio_count_before)
+
+    async def test_voice_command_selects_difficulty_before_start(self):
+        ws=FakeSocket()
+        s=TriviaSession(ws,self.bank,FakeTTS(),lambda *args: SimpleNamespace(status='accepted',text='astrophysicist'),None,SimpleNamespace(items=[]),'visitor-setup',answer_seconds=.12)
+        self.assertEqual(s.phase,'setup')
+        await s.voice(None)
+        task=s.task; await task; await s.task
+        self.assertEqual(s.difficulty,'hard')
+        self.assertEqual(s.question['difficulty'],'hard')
+        self.assertEqual(s.phase,'reading')
+        self.assertTrue(any(e['type']=='difficulty_selected' for e in ws.events))
+        await s.cancel_tasks()
+
+    async def test_round_progression_and_cu_guarantee_and_ten_seconds(self):
+        ws = FakeSocket()
+        s = TriviaSession(ws, self.bank, FakeTTS(), lambda *args: SimpleNamespace(status='accepted', text=''), None, SimpleNamespace(items=[]), 'round-user')
+        self.assertEqual(s.seconds, 10) # 10 second answering timer!
+        s.phase = 'idle'
+
+        categories_in_round = []
+        for q_idx in range(1, 7):
+            await s.next()
+            await s.task
+            self.assertEqual(s.round_number, 1)
+            self.assertEqual(s.round_question, q_idx)
+            self.assertEqual(s.round_size, 6)
+            categories_in_round.append(s.question['category'])
+            await s.open_answers()
+            await s.answer(index=s.question['correct_index'])
+            await s.task
+
+        # Verify that round 1 completed on question 6
+        last_result = [e for e in ws.events if e['type'] == 'result'][-1]
+        self.assertTrue(last_result['round_complete'])
+        self.assertEqual(last_result['round'], 1)
+        self.assertEqual(last_result['round_question'], 6)
+        self.assertEqual(last_result['round_correct'], 6)
+
+        # Verify that at least one question in round 1 was CU Astrophysics
+        self.assertIn('CU Astrophysics', categories_in_round)
+
+        # Advancing to question 7 starts Round 2
+        s.phase = 'result'
+        await s.next()
+        await s.task
+        self.assertEqual(s.round_number, 2)
+        self.assertEqual(s.round_question, 1)
+        await s.cancel_tasks()
+
+if __name__=='__main__': unittest.main()

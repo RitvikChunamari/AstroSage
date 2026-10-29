@@ -1,0 +1,23 @@
+{
+  "backend_tests": 28,
+  "frontend_tests": 3,
+  "web_voice_pipeline": "passed",
+  "native_voice_pipeline": "passed",
+  "late_noise_does_not_interrupt": "passed",
+  "browser_continuous_noise": "one rejected clip, no transcript or answer; no extra clips during playback",
+  "sample_collection": "synthetic tone saved, checked, then deleted",
+  "evaluation_tool": "two-session synthetic fixture split and baseline evaluation passed; not a dysarthric dataset",
+  "quiet_audio": "fixture scaled to 8 percent passed VAD",
+  "mixed_noise": "fixture plus noise passed VAD",
+  "speech_detection_ms": [
+    62.42,
+    65.11,
+    44.28
+  ],
+  "warm_noise_rejection_ms": [
+    18.7,
+    10.3
+  ],
+  "physical_microphone_and_severe_dysarthric_validation": "not performed",
+  "fine_tuned_weights": "none; consented local dataset required"
+}

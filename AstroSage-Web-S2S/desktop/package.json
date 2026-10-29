@@ -1,0 +1,16 @@
+{
+  "name": "astrosage-desktop",
+  "productName": "AstroSage",
+  "version": "1.0.0",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "package": "node package.cjs",
+    "package:win": "node package-win.cjs"
+  },
+  "devDependencies": {
+    "electron": "44.7.2",
+    "@electron/packager": "20.3.0"
+  }
+}

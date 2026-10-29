@@ -1,0 +1,57 @@
+# Operating System files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Node.js dependencies & logs
+**/node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Python virtual environments & bytecode
+**/__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+**/venv/
+**/.venv/
+**/env/
+**/ENV/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# SQLite databases & runtime caches
+*.sqlite3
+*.sqlite3-journal
+**/cache/
+**/logs/
+*.log
+
+# Large binary weights & releases (>100MB - downloaded automatically by one-click installer)
+kokoro-v1.0.onnx
+voices-v1.0.bin
+*.npz
+*.dmg
+*.zip
+*.tar.gz
+*.exe
+**/desktop/runtime/
+**/desktop/release/
+**/cross_platform_portable/
+
+# Keep lightweight Silero VAD (2.3MB)
+!**/silero_vad.onnx
+
+# Agent ephemeral and scratch folders
+.scratch/
+.impeccable/
+.playwright-mcp/
+.codex/

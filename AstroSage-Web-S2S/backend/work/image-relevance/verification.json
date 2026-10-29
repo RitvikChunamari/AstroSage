@@ -1,0 +1,41 @@
+{
+  "tests": "21 unit tests passed",
+  "live_images": {
+    "Europa": "PIA09246",
+    "Titan": "PIA02290",
+    "Jupiter": "PIA01324",
+    "solar eclipse": "MAF_20240408_NOLAeclipse01"
+  },
+  "no_match": "Why do stars shine?",
+  "cold_lookup_seconds": [
+    0.652,
+    0.724,
+    0.671,
+    0.438,
+    0.703
+  ],
+  "cached_lookup_ms": [
+    0.27,
+    0.23,
+    0.42,
+    0.51,
+    0.25
+  ],
+  "limits": "NASA title and keyword matching, not independent visual authentication; response timings are single observations, not a controlled speedup claim.",
+  "response_before_warm": {
+    "prompt": "Tell me about Europa in two short sentences.",
+    "first_text": 0.3334586660057539,
+    "first_audio": 5.48121483300929,
+    "total": 7.649392375009484,
+    "reply": "Europa is a moon of Jupiter that has a smooth icy surface and may have an ocean beneath it, making it a potential candidate for life. It's also one of the most intriguing places to study in our solar system due to its unique features and possible habitability.",
+    "audio_seconds": 17.642666666666667
+  },
+  "response_after": {
+    "prompt": "Tell me about Europa in two short sentences.",
+    "first_text": 0.2618022919923533,
+    "first_audio": 3.32655304200307,
+    "total": 5.737438791999011,
+    "reply": "Europa is a moon of Jupiter with a smooth, icy surface and a subsurface ocean. It's believed to have conditions suitable for life, making it an exciting target for astrobiological research.",
+    "audio_seconds": 13.504
+  }
+}

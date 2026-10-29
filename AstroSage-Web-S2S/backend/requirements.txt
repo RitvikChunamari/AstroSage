@@ -1,0 +1,14 @@
+fastapi==0.143.0
+uvicorn==0.54.0
+websockets==17.2
+httpx==0.28.1
+numpy==2.5.4
+scipy==1.18.1
+soundfile==0.14.0
+mlx==0.32.3
+mlx-whisper==0.4.3
+mlx-audio==0.5.9
+transformers==5.19.0
+kokoro-onnx==0.4.7
+
+onnxruntime==1.31.0
