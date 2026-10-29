@@ -71,6 +71,17 @@ AstroSage is an offline-capable, standalone planetarium and astronomy experience
   - Automatically attempts socket reconnection on unexpected drops.
   - Exposes `actions.current.reconnect()` and renders a visible, prominent `[Reconnect now]` button when `phase === 'disconnected'`, preserving user score and question history.
 
+## GitHub Repository & Zero-Touch One-Click Installation
+- **Remote Repository**: `https://github.com/RitvikChunamari/AstroSage` (Private).
+- **One-Click Installation Architecture**:
+  - macOS: `Install-AstroSage.command` & `Start-AstroSage.command` (and `./install.sh` / `./start.sh`).
+    - Provisions isolated Python venv, handles architecture detection (`arm64` vs `x86_64`), installs pip dependencies (`requirements.txt` / `requirements-windows.txt`), automatically downloads Kokoro-82M neural TTS model (`kokoro-v1.0.onnx`, 325MB) and voices (`voices-v1.0.bin`, 28MB) from GitHub releases, verifies Silero VAD, checks Ollama (`ollama pull llama3.2` / `astrosage:8b`), serves pre-built frontend SPA from `frontend/dist` without requiring Node.js, and launches the browser application.
+  - Windows: `Install-AstroSage.bat` & `Start-AstroSage.bat`.
+    - Zero-configuration batch setup automating virtual environment, pip packages, model downloads, and browser launch.
+- **Git Hygiene**:
+  - Zero files over 2.3MB are tracked in git (largest tracked file is `silero_vad.onnx` at 2.3MB).
+  - All heavy model blobs (>100MB) are excluded via `.gitignore` and retrieved automatically on initial run.
+
 ## Verification Commands
 - **Live WebSocket End-to-End Test**:
   `cd AstroSage-Web-S2S/backend && ./venv/bin/python3 -c "import asyncio, websockets..."` (Verifies trivia question generation after difficulty selection and Interactive AI speech interruption).
