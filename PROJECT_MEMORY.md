@@ -1,9 +1,16 @@
 # Project Memory: AstroSage
 
 ## Purpose & Architecture
-AstroSage is an offline-capable, standalone planetarium and astronomy experience built on a Swiss editorial design grid (`DESIGN.md`). It provides two primary modes of exploration:
-1. **Interactive AI**: Speech-to-speech conversational exploration of astrophysics, cosmology, and deep space imagery using local `astrosage:8b` via Ollama, local Whisper speech recognition (MLX/faster-whisper), Kokoro neural TTS, and dynamic multi-tier visual telemetry with live full-viewport observatory imagery and lightbox modal inspection.
-2. **Interactive Trivia**: Fully voiced astronomy trivia with pre-game difficulty selection via voice command, timed 10-second answering windows, score keeping with streak multipliers, dedicated completion milestone screens, unique astronomical titles, persistent leaderboard, and a centered, high-legibility Swiss layout.
+AstroSage is an offline-capable, standalone planetarium and astronomy experience built on a Swiss editorial design grid (`DESIGN.md`). It provides three primary modes of exploration:
+1. **Interactive Trivia**: Fully voiced astronomy trivia with pre-game difficulty selection via voice command, timed 10-second answering windows, score keeping with streak multipliers, dedicated completion milestone screens, unique astronomical titles, persistent leaderboard, and a centered, high-legibility Swiss layout.
+2. **Deep Dive**: Curated astrophysical frontiers with pre-saved high-resolution local imagery, chaptered narratives with auto-voiced Kokoro-82M TTS, key insights dossiers, and live spoken Q&A with voice barge-in. Covers 6 core topics:
+   - Supermassive Black Holes (Sagittarius A*, M87*, relativistic jets, Hawking radiation)
+   - Origin of the Cosmos (Big Bang, CMB radiation, cosmic dark ages, cosmic web)
+   - Quest to Find Other Life (Habitable zones, biosignatures, Europa & Enceladus ocean moons, Fermi Paradox)
+   - Great Buff Astronomers (CU Boulder LASP, JILA Nobel laureates, Fiske & CASA, 20 astronaut alumni)
+   - Space Travel in the Years Ahead (Artemis lunar base, Gateway station, crewed Mars architecture, interstellar lightsails)
+   - The Dark Side of the Moon (Tidal locking, lunar dichotomy, South Pole-Aitken ice, radio quiet zone / LuSEE-Night)
+3. **Interactive AI**: Speech-to-speech conversational exploration of astrophysics, cosmology, and deep space imagery using local `astrosage:8b` via Ollama, local Whisper speech recognition (MLX/faster-whisper), Kokoro neural TTS, and dynamic multi-tier visual telemetry with live full-viewport observatory imagery and lightbox modal inspection.
 
 ## Tech Stack
 - **Frontend**: React 18, Vite, Lucide Icons, Swiss editorial styling in CSS (`Archivo` font, custom design tokens, strict 100vh viewport constraint).
@@ -91,6 +98,10 @@ AstroSage is an offline-capable, standalone planetarium and astronomy experience
   `cd AstroSage-Web-S2S/backend && PYTHONPATH=. ./venv/bin/python3 -m unittest tests.test_professional_tts` (4 passing tests).
 - **Visual Relevance & Trivia Unit Tests**:
   `cd AstroSage-Web-S2S/backend && PYTHONPATH=. ./venv/bin/python3 -m unittest tests/test_visual_relevance.py tests/test_trivia.py` (31 passing tests).
+- **Deep Dive Unit Tests**:
+  `cd AstroSage-Web-S2S/backend && PYTHONPATH=. ./venv/bin/python3 -m unittest tests/test_deepdive.py` (3 passing tests: 6 topics, catalog structure, local images).
+- **All Backend Unit Tests**:
+  `cd AstroSage-Web-S2S/backend && PYTHONPATH=. ./venv/bin/python3 -m unittest discover tests -v` (62 passing tests).
 - **Frontend Build**:
   `cd AstroSage-Web-S2S/frontend && npm run build` (Vite production build to `dist/`).
 - **Package Mac App**:

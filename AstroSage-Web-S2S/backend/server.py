@@ -5,10 +5,11 @@ import json
 import asyncio
 import numpy as np
 import random
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Response, Request
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 from stt import recognize_audio
 from llm import AstroSageLLM
@@ -21,6 +22,7 @@ from visuals.library import resolve_space_visual
 from services.semantic_cache import SemanticCosmologyCache
 from services.harvester import DailyKnowledgeHarvester
 from services.model_updater import AstroSageModelUpdater
+from services.deepdive_data import get_deep_dive_topics, get_deep_dive_topic
 
 from trivia.bank import TriviaBank
 from trivia.session import TriviaSession
@@ -279,6 +281,36 @@ async def cu_astrophysics_train():
 async def healthz():
     return {"status": "ready", "app": "AstroSage", "voice": tts.voice}
 
+@app.get("/api/deepdive/topics")
+async def list_deepdive_topics():
+    return {"status": "ok", "topics": get_deep_dive_topics()}
+
+@app.get("/api/deepdive/topics/{topic_id}")
+async def get_deepdive_topic_detail(topic_id: str):
+    topic = get_deep_dive_topic(topic_id)
+    if not topic:
+        raise HTTPException(status_code=404, detail="Topic not found")
+    return {"status": "ok", "topic": topic}
+
+@app.post("/api/deepdive/speak")
+async def deepdive_speak(request: Request):
+    payload = await request.json()
+    text = payload.get("text", "")
+    if not text:
+        topic_id = payload.get("topicId")
+        chapter_id = payload.get("chapterId")
+        if topic_id and chapter_id:
+            topic = get_deep_dive_topic(topic_id)
+            if topic:
+                for ch in topic.get("chapters", []):
+                    if ch["id"] == chapter_id:
+                        text = ch.get("spokenText") or ch.get("title")
+                        break
+    if not text:
+        raise HTTPException(status_code=400, detail="Missing text to synthesize")
+    audio = await tts.generate_audio(text)
+    return Response(content=audio, media_type="audio/wav")
+
 # Mount and Serve Unified Production Frontend (Single Web App)
 frontend_dist = os.getenv("ASTROSAGE_FRONTEND_DIR", os.path.abspath(os.path.join(os.path.dirname(__file__), "../frontend/dist")))
 if os.path.exists(frontend_dist):
@@ -291,4 +323,8 @@ if os.path.exists(frontend_dist):
         file_path = os.path.join(frontend_dist, full_path)
         if full_path and os.path.exists(file_path) and os.path.isfile(file_path):
             return FileResponse(file_path)
+        public_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../frontend/public"))
+        pub_path = os.path.join(public_dir, full_path)
+        if full_path and os.path.exists(pub_path) and os.path.isfile(pub_path):
+            return FileResponse(pub_path)
         return FileResponse(os.path.join(frontend_dist, "index.html"))
