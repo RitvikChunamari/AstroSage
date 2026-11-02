@@ -1,20 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  ArrowLeft, ArrowRight, Volume2, VolumeX, Mic, MicOff, Square, Play,
-  Pause, Expand, X, ExternalLink, Orbit, Sparkles, CircleDot,
-  Search, Award, Rocket, Moon, HelpCircle, CheckCircle2
+  ArrowLeft, ArrowRight, Volume2, Mic, MicOff, Square, Expand, X, ExternalLink, Orbit, Sun, Moon
 } from 'lucide-react';
 import { DEEP_DIVE_TOPICS, getTopicById } from './deepDiveData';
 import './deepdive.css';
-
-const ICON_MAP = {
-  CircleDot: CircleDot,
-  Sparkles: Sparkles,
-  Search: Search,
-  Award: Award,
-  Rocket: Rocket,
-  Moon: Moon
-};
 
 export default function DeepDiveView({ onNavigate }) {
   const [selectedTopicId, setSelectedTopicId] = useState(null);
@@ -29,6 +18,13 @@ export default function DeepDiveView({ onNavigate }) {
   const [textInput, setTextInput] = useState('');
   const [micActive, setMicActive] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState('Voice ready: select topic or speak questions anytime.');
+  const [night, setNight] = useState(() => { try { return localStorage.getItem('astrosage-planetarium-theme') !== 'day'; } catch { return true; } });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = night ? 'night' : 'day';
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', night ? '#101417' : '#eeece5');
+    try { localStorage.setItem('astrosage-planetarium-theme', night ? 'night' : 'day'); } catch {}
+  }, [night]);
 
   const currentAudioRef = useRef(null);
   const audioTurnIdRef = useRef(0);
@@ -300,32 +296,33 @@ export default function DeepDiveView({ onNavigate }) {
         <header className="deepdive-header">
           <div className="header-left">
             <button className="back-link" onClick={() => onNavigate('home')} aria-label="Return to experiences">
-              <ArrowLeft size={16} />
+              <ArrowLeft size={15} />
               <span>Experiences</span>
             </button>
             <div className="deepdive-brand">
-              <Orbit size={24} className="brand-orbit" />
+              <Orbit size={20} className="brand-orbit" />
               <span>Deep Dive<span className="brand-dot">.</span></span>
             </div>
           </div>
-          <span className="header-tag">Curated Astrophysical Frontiers</span>
+          <div className="header-right">
+            <span className="header-tag">6 Topics</span>
+            <button className="theme-button" onClick={() => setNight(v => !v)} aria-label={night ? 'Switch to day view' : 'Switch to night view'}>
+              {night ? <Sun size={15} /> : <Moon size={15} />}
+              <span>{night ? 'Day view' : 'Night view'}</span>
+            </button>
+          </div>
         </header>
 
         <main className="deepdive-catalog-main">
           <div className="catalog-headline">
             <div className="headline-text">
-              <h1>Six frontiers of deep discovery.</h1>
-              <p>Explore authoritative astrophysics dossiers, verified space photography, and spoken inquiry.</p>
-            </div>
-            <div className="voice-callout">
-              <span className="voice-indicator" />
-              <span>Voice enabled · Select any topic or speak naturally</span>
+              <h1>Cosmic Deep Dive</h1>
+              <p>Select a subject to explore imagery, research data, and narrated chapters.</p>
             </div>
           </div>
 
           <div className="topics-grid">
             {DEEP_DIVE_TOPICS.map((topic, index) => {
-              const IconComp = ICON_MAP[topic.icon] || Sparkles;
               const thumbUrl = topic.images[0]?.image_url || '/space-bg.jpg';
               return (
                 <div
@@ -346,27 +343,17 @@ export default function DeepDiveView({ onNavigate }) {
                     }
                   }}
                 >
-                  <div className="card-top">
-                    <span className="topic-category">{topic.category}</span>
-                    <span className="topic-num">0{index + 1}</span>
-                  </div>
-
                   <div className="card-thumb-frame">
                     <img src={thumbUrl} alt={topic.title} className="card-thumb-img" loading="lazy" />
-                    <div className="thumb-scrim" />
-                    <span className="card-badge">{topic.badge || `${topic.images.length} Photos`}</span>
+                    <span className="card-category-tag">{topic.category}</span>
                   </div>
 
                   <div className="card-body">
-                    <h2>{topic.title}</h2>
+                    <div className="card-title-row">
+                      <h2>{topic.title}</h2>
+                      <ArrowRight size={15} className="card-arrow" />
+                    </div>
                     <p className="card-tagline">{topic.tagline}</p>
-                  </div>
-
-                  <div className="card-footer">
-                    <span className="card-cta">
-                      Enter exhibit <ArrowRight size={15} />
-                    </span>
-                    <IconComp size={18} className="card-icon" />
                   </div>
                 </div>
               );
@@ -375,8 +362,8 @@ export default function DeepDiveView({ onNavigate }) {
         </main>
 
         <footer className="deepdive-catalog-footer">
-          <span>Swiss Editorial Architecture · 100vh Viewport Containment</span>
-          <span>Powered by Kokoro-82M Neural Audio & NASA Deep Space Archives</span>
+          <span>AstroSage Deep Dive</span>
+          <span>NASA Archives · Kokoro Audio</span>
         </footer>
       </div>
     );
@@ -397,16 +384,19 @@ export default function DeepDiveView({ onNavigate }) {
             }}
             aria-label="Return to topics"
           >
-            <ArrowLeft size={16} />
-            <span>All Frontiers</span>
+            <ArrowLeft size={15} />
+            <span>All Topics</span>
           </button>
           <div className="deepdive-brand">
-            <Orbit size={20} className="brand-orbit" />
             <span>{currentTopic.title}</span>
           </div>
         </div>
         <div className="header-right">
           <span className="category-pill">{currentTopic.category}</span>
+          <button className="theme-button" onClick={() => setNight(v => !v)} aria-label={night ? 'Switch to day view' : 'Switch to night view'}>
+            {night ? <Sun size={15} /> : <Moon size={15} />}
+            <span>{night ? 'Day view' : 'Night view'}</span>
+          </button>
           <button
             className="theme-nav-btn"
             onClick={() => onNavigate('home')}
@@ -419,16 +409,8 @@ export default function DeepDiveView({ onNavigate }) {
 
       <main className="exhibit-viewport">
         {/* LEFT COLUMN: CURATED OBSERVATORY VIEWPORT & FILMSTRIP */}
-        <section className="exhibit-stage" aria-label="Curated Space Imagery">
-          <div className="stage-top-meta">
-            <span className="panel-label">OBSERVATORY</span>
-            <span className="stage-target">{activeImage?.target || currentTopic.title}</span>
-          </div>
-
+        <section className="exhibit-stage" aria-label="Space Imagery">
           <div className="main-image-frame">
-            <span className="corner-mark corner-tl" aria-hidden="true" />
-            <span className="corner-mark corner-br" aria-hidden="true" />
-
             {activeImage?.image_url ? (
               <img
                 src={activeImage.image_url}
@@ -436,7 +418,7 @@ export default function DeepDiveView({ onNavigate }) {
                 className="stage-photo"
               />
             ) : (
-              <div className="photo-placeholder">Observatory Image Unavailable</div>
+              <div className="photo-placeholder">Image unavailable</div>
             )}
 
             <button
@@ -444,7 +426,7 @@ export default function DeepDiveView({ onNavigate }) {
               onClick={() => setIsModalOpen(true)}
               aria-label="Inspect high resolution image"
             >
-              <Expand size={16} />
+              <Expand size={15} />
             </button>
 
             <div className="photo-scrim">
@@ -454,8 +436,7 @@ export default function DeepDiveView({ onNavigate }) {
           </div>
 
           {/* FILMSTRIP THUMBNAILS CAROUSEL */}
-          <div className="filmstrip-bar" aria-label="Curated pre-saved image gallery">
-            <span className="filmstrip-label">PRE-SAVED ARCHIVE:</span>
+          <div className="filmstrip-bar" aria-label="Image gallery">
             <div className="filmstrip-track">
               {currentImages.map((img, idx) => (
                 <button
@@ -465,7 +446,6 @@ export default function DeepDiveView({ onNavigate }) {
                   aria-label={`View photo ${idx + 1}: ${img.title}`}
                 >
                   <img src={img.image_url} alt={img.title} />
-                  <span className="thumb-idx">{idx + 1}</span>
                 </button>
               ))}
             </div>
@@ -475,7 +455,7 @@ export default function DeepDiveView({ onNavigate }) {
             <p>{activeImage?.caption}</p>
             <div className="caption-meta">
               {activeImage?.distance && (
-                <span className="meta-badge">Distance: {activeImage.distance}</span>
+                <span className="meta-badge">{activeImage.distance}</span>
               )}
               {activeImage?.source_url && (
                 <a
@@ -484,15 +464,15 @@ export default function DeepDiveView({ onNavigate }) {
                   rel="noreferrer"
                   className="source-link"
                 >
-                  Verified NASA Archive <ExternalLink size={12} />
+                  NASA Archive <ExternalLink size={11} />
                 </a>
               )}
             </div>
           </div>
         </section>
 
-        {/* RIGHT COLUMN: CHAPTER NARRATIVES, AUDIO DOCK & INQUIRY */}
-        <section className="exhibit-editorial" aria-label="Topic Dossier and Spoken Narrative">
+        {/* RIGHT COLUMN: CHAPTER NARRATIVES & KEY DATA */}
+        <section className="exhibit-editorial" aria-label="Topic Notes and Spoken Narrative">
           {/* CHAPTER NAVIGATION TABS */}
           <div className="chapter-tabs" role="tablist">
             {currentTopic.chapters.map((ch, idx) => (
@@ -526,22 +506,22 @@ export default function DeepDiveView({ onNavigate }) {
                       speakChapterText(currentChapter?.spokenText);
                     }
                   }}
-                  aria-label={isPlayingAudio ? "Stop spoken narration" : "Listen to narration"}
+                  aria-label={isPlayingAudio ? "Stop narration" : "Listen to narration"}
                 >
                   {audioLoading ? (
                     <span className="audio-loading-dot" />
                   ) : isPlayingAudio ? (
                     <>
-                      <Square size={14} fill="currentColor" />
-                      <span>Stop Narration</span>
+                      <Square size={12} fill="currentColor" />
+                      <span>Stop</span>
                       <span className="audio-wave-anim">
                         <span /><span /><span />
                       </span>
                     </>
                   ) : (
                     <>
-                      <Volume2 size={15} />
-                      <span>Listen to Chapter</span>
+                      <Volume2 size={14} />
+                      <span>Listen</span>
                     </>
                   )}
                 </button>
@@ -549,54 +529,34 @@ export default function DeepDiveView({ onNavigate }) {
             </div>
 
             {/* SPOKEN NARRATIVE PARAGRAPH */}
-            <div className="chapter-spoken-quote">
-              <span className="quote-mark">“</span>
-              <p>{currentChapter?.spokenText}</p>
-            </div>
+            <p className="chapter-narrative">{currentChapter?.spokenText}</p>
 
-            {/* VERIFIED KEY INSIGHTS DOSSIER */}
-            <div className="insights-dossier">
-              <span className="dossier-heading">VERIFIED ASTROPHYSICAL DOSSIER</span>
-              <ul className="dossier-list">
+            {/* KEY DATA / RESEARCH FINDINGS */}
+            <div className="chapter-key-points">
+              <span className="key-points-heading">Key Observations & Data</span>
+              <ul className="key-points-list">
                 {currentChapter?.dossier.map((point, i) => (
-                  <li key={i} className="dossier-item">
-                    <span className="dossier-bullet">✦</span>
+                  <li key={i} className="key-point-item">
+                    <span className="point-dash">—</span>
                     <span>{point}</span>
                   </li>
                 ))}
               </ul>
             </div>
 
-            {/* CURIOSITY QUERY PROMPTS */}
-            <div className="curiosity-section">
-              <span className="curiosity-heading">EXPLORE FURTHER WITH ASTROSAGE:</span>
-              <div className="curiosity-chips">
-                {currentTopic.suggestedQuestions.map((q, idx) => (
-                  <button
-                    key={idx}
-                    className="curiosity-chip"
-                    onClick={() => handleAskPrompt(q)}
-                  >
-                    <span>{q}</span>
-                    <ArrowRight size={13} />
-                  </button>
-                ))}
-              </div>
-            </div>
-
             {/* LIVE CONVERSATION STREAM / Q&A FEED */}
             {qnaHistory.length > 0 && (
               <div className="qna-feed">
-                {qnaHistory.slice(-3).map((item, idx) => (
+                {qnaHistory.slice(-2).map((item, idx) => (
                   <div key={idx} className={`qna-bubble ${item.role}`}>
-                    <span className="qna-speaker">{item.role === 'user' ? 'YOU' : 'ASTROSAGE'}</span>
+                    <span className="qna-speaker">{item.role === 'user' ? 'Question' : 'AstroSage'}</span>
                     <p>{item.text}</p>
                   </div>
                 ))}
                 {isAnswering && (
                   <div className="qna-bubble assistant streaming">
-                    <span className="qna-speaker">ASTROSAGE</span>
-                    <p>{transcript || 'Consulting deep space catalog…'}</p>
+                    <span className="qna-speaker">AstroSage</span>
+                    <p>{transcript || 'Searching astrophysics catalog…'}</p>
                   </div>
                 )}
               </div>
@@ -610,7 +570,7 @@ export default function DeepDiveView({ onNavigate }) {
                 type="text"
                 value={textInput}
                 onChange={(e) => setTextInput(e.target.value)}
-                placeholder={`Ask AstroSage about ${currentTopic.title.toLowerCase()}…`}
+                placeholder={`Ask about ${currentTopic.title.toLowerCase()}…`}
                 className="dock-input"
               />
               <button
@@ -618,25 +578,28 @@ export default function DeepDiveView({ onNavigate }) {
                 className={`dock-mic-btn ${micActive ? 'recording' : ''}`}
                 onClick={toggleMic}
                 aria-label={micActive ? 'Stop listening' : 'Start microphone'}
+                title={micActive ? 'Mute' : 'Voice input'}
               >
-                {micActive ? <MicOff size={18} /> : <Mic size={18} />}
+                {micActive ? <MicOff size={16} /> : <Mic size={16} />}
               </button>
               <button
                 type="submit"
                 className="dock-send-btn"
                 disabled={!textInput.trim()}
               >
-                Inquire
+                Ask
               </button>
             </form>
-            <div className="dock-status-bar">
-              <span className="voice-status-pill">{voiceNotice}</span>
-              {isPlayingAudio && (
-                <button className="dock-stop-btn" onClick={stopAudioPlayback}>
-                  <Square size={11} fill="currentColor" /> Barge In / Stop
-                </button>
-              )}
-            </div>
+            {(isPlayingAudio || micActive) && (
+              <div className="dock-status-bar">
+                {micActive && <span className="mic-active-tag">Listening…</span>}
+                {isPlayingAudio && (
+                  <button className="dock-stop-btn" onClick={stopAudioPlayback}>
+                    <Square size={10} fill="currentColor" /> Stop audio
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </section>
       </main>

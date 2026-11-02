@@ -168,16 +168,16 @@ export default function TriviaView({ onNavigate }) {
           /* ===================================================================
              SCREEN 1: User Name / Callsign Entry Screen (Empty by default)
              =================================================================== */
-          <div className="name-entry-screen" role="region" aria-label="Expedition Registration">
+          <div className="name-entry-screen" role="region" aria-label="Player Registration">
             <div className="name-entry-card">
               <div className="name-entry-header">
                 <span className="setup-eyebrow">
-                  <Sparkles size={13} />
-                  Cosmic Expedition Registration
+                  <User size={13} />
+                  Player Name
                 </span>
-                <h2 className="name-entry-title">Enter your callsign.</h2>
+                <h2 className="name-entry-title">Enter your name.</h2>
                 <p className="name-entry-subtitle">
-                  Personalize your astronomical journey, compete on the Hall of Fame leaderboard, and earn unique cosmic distinctions.
+                  Your score and accuracy will be recorded on the session leaderboard.
                 </p>
               </div>
 
@@ -188,12 +188,12 @@ export default function TriviaView({ onNavigate }) {
                     ref={nameInputRef}
                     type="text"
                     className="name-input-field"
-                    placeholder="Enter your name or callsign..."
+                    placeholder="Enter your name..."
                     value={nameInput}
                     onChange={(e) => setNameInput(e.target.value)}
                     maxLength={24}
                     autoFocus
-                    aria-label="Your name or callsign"
+                    aria-label="Your name"
                   />
                   {nameInput.trim().length > 0 && (
                     <button
@@ -209,16 +209,16 @@ export default function TriviaView({ onNavigate }) {
 
                 <div className="name-action-row">
                   <button type="submit" className="primary-action name-continue-btn">
-                    Continue to Difficulty Selection <ArrowRight size={16} />
+                    Continue <ArrowRight size={16} />
                   </button>
                   <button type="button" className="secondary-action name-guest-btn" onClick={handleGuest}>
-                    Explore as Guest
+                    Continue as Guest
                   </button>
                 </div>
               </form>
 
               <div className="name-entry-footer-hint">
-                <span>✦ Your distinction will be awarded as: <strong>&lt;Unique Astro Title&gt; [{nameInput.trim() || 'Your Name'}]</strong></span>
+                <span>Display format: <strong>&lt;Title&gt; [{nameInput.trim() || 'Your Name'}]</strong></span>
               </div>
             </div>
           </div>
@@ -230,14 +230,14 @@ export default function TriviaView({ onNavigate }) {
             <div className="setup-header">
               <div className="setup-top-badge-row">
                 <span className="setup-player-badge">
-                  <User size={13} /> Explorer: <strong>{playerName}</strong>
+                  <User size={13} /> Player: <strong>{playerName}</strong>
                   <button className="change-callsign-link" onClick={handleChangeName}>Change</button>
                 </span>
-                <span className="setup-eyebrow-mini">6 Questions · 1 CU Boulder Discovery</span>
+                <span className="setup-eyebrow-mini">6 Questions · 1 CU Boulder Topic</span>
               </div>
-              <h2 className="setup-title">Choose your difficulty level.</h2>
+              <h2 className="setup-title">Select difficulty.</h2>
               <p className="setup-subtitle">
-                Say your level by voice or tap an option below to launch your expedition.
+                Choose a level below or say your selection by voice.
               </p>
             </div>
 
@@ -369,19 +369,16 @@ export default function TriviaView({ onNavigate }) {
              SCREEN 3: Exciting Milestone & Hall of Fame Leaderboard (Fits 100vh)
              =================================================================== */
           <div className="trivia-completion-screen" role="region" aria-label={`Round ${game.round || 1} Complete`}>
-            {/* Prestigious Header Banner */}
+            {/* Completion Header Banner */}
             <div className="completion-header">
               <div className="astro-distinction-badge">
-                <Sparkles size={14} />
-                <span>Cosmic Distinction Awarded · Round {game.round || 1} Complete</span>
+                <Trophy size={14} />
+                <span>Round {game.round || 1} Complete</span>
               </div>
 
               <div className="astro-title-banner">
-                <div className="trophy-wrap">
-                  <Trophy size={32} className="trophy-icon" />
-                </div>
                 <div className="title-text-group">
-                  <span className="title-prefix-label">Official Astronomical Designation</span>
+                  <span className="title-prefix-label">Leaderboard Designation</span>
                   <h2 className="unique-astro-title">
                     {savedResult?.astroTitle || generateUniqueAstroTitle(playerName, game.accuracy)}
                   </h2>
@@ -395,7 +392,7 @@ export default function TriviaView({ onNavigate }) {
               </div>
 
               <p className="completion-motivation-text">
-                Outstanding curiosity! You explored all {game.roundTotal || 6} questions in the <strong>{currentDiff.title}</strong> expedition. University of Colorado Boulder astrophysics and deep space exploration celebrate your cosmic pursuit.
+                All {game.roundTotal || 6} questions completed in <strong>{currentDiff.title}</strong>.
               </p>
             </div>
 
@@ -444,9 +441,9 @@ export default function TriviaView({ onNavigate }) {
                 <div className="completion-cu-card">
                   <span className="cu-card-icon" aria-hidden="true">🏔️</span>
                   <div className="cu-card-content">
-                    <h4>CU Boulder Astrophysics & Fiske Planetarium Knowledge</h4>
+                    <h4>CU Boulder Astrophysics & Fiske Planetarium</h4>
                     <p>
-                      Featuring discoveries from CU Boulder (LASP, Fiske 8K Dome, CASA, JILA, and MAVEN).
+                      LASP, Fiske 8K Star Dome, CASA, JILA, and planetary science.
                     </p>
                   </div>
                 </div>

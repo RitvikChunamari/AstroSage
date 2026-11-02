@@ -98,6 +98,20 @@ AstroSage is an offline-capable, standalone planetarium and astronomy experience
   `cd AstroSage-Web-S2S/backend && PYTHONPATH=. ./venv/bin/python3 -m unittest tests.test_professional_tts` (4 passing tests).
 - **Visual Relevance & Trivia Unit Tests**:
   `cd AstroSage-Web-S2S/backend && PYTHONPATH=. ./venv/bin/python3 -m unittest tests/test_visual_relevance.py tests/test_trivia.py` (31 passing tests).
+
+## UI/UX Deslopping & Emil Kowalski Design Engineering
+- **Radical Deslopping Pass**:
+  - Removed all generic AI marketing clichés, cheesy slogans, redundant call-to-actions, and walls of bullet points across the entire application:
+    - Welcome screen: replaced bloated slogans ("Listen. Choose. Discover.", "A conversation with the cosmos", "Six curated cosmic frontiers", "A universe of questions") with restrained Swiss editorial typography ("Explore the cosmos.", "Select an experience to begin.", 3 numbered cards).
+    - Deep Dive catalog: eliminated pulsing green indicator ("Voice enabled..."), meta-slop footer, and verbose card badges; streamlined to 6 clean, cinematic topic cards.
+    - Deep Dive exhibit: removed quotation box slop, replaced shouty uppercase `VERIFIED ASTROPHYSICAL DOSSIER` and bullet walls with clean `Key Observations & Data` with hairline dashes, removed the prompt chip wall, and unified the input dock with tactile feedback.
+    - Trivia screens: replaced grandiose copy ("Cosmic Expedition Registration", "Official Astronomical Designation", "celebrate your cosmic pursuit") with clear, understated terminology.
+- **Emil Kowalski Design Principles**:
+  - Tactile button press feedback: `:active { transform: scale(0.97); }` with `transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1)`.
+  - Enter states start at `scale(0.96); opacity: 0` (never from `scale(0)`).
+  - All UI animations capped under 200–300ms for perceived speed and responsiveness.
+  - Hover animations gated behind `@media (hover: hover) and (pointer: fine)`.
+  - Strict 100vh viewport containment with Day/Night mode support.
 - **Deep Dive Unit Tests**:
   `cd AstroSage-Web-S2S/backend && PYTHONPATH=. ./venv/bin/python3 -m unittest tests/test_deepdive.py` (3 passing tests: 6 topics, catalog structure, local images).
 - **All Backend Unit Tests**:

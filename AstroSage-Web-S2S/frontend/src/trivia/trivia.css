@@ -2,7 +2,7 @@
 
 /* Welcome / Home Experience Choices (Fits 100vh) */
 .experience-welcome {
-  padding: 32px 0 20px;
+  padding: 24px 0 16px;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -10,25 +10,22 @@
 }
 .welcome-intro {
   display: flex;
-  align-items: flex-end;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 30px;
-  margin-bottom: 32px;
+  gap: 24px;
+  margin-bottom: 28px;
 }
 .welcome-intro h1 {
-  font-size: clamp(32px, 3.8vw, 56px);
+  font-size: clamp(32px, 3.5vw, 52px);
   font-weight: 450;
   letter-spacing: -0.04em;
-  line-height: 1.08;
-}
-.welcome-intro h1 span {
-  color: var(--muted);
+  line-height: 1.05;
+  color: var(--ink);
 }
 .welcome-intro p {
   font-size: 14px;
-  line-height: 1.7;
   color: var(--muted);
-  padding-bottom: 4px;
+  letter-spacing: -0.01em;
 }
 .experience-choices {
   display: grid;
@@ -42,63 +39,57 @@
   flex-direction: column;
   align-items: flex-start;
   text-align: left;
-  padding: 24px 28px 24px 0;
-  min-height: 260px;
-  transition: background-color 0.2s ease-out;
+  padding: 32px 32px 32px 0;
+  min-height: 240px;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms ease-out;
   cursor: pointer;
 }
 .experience-choice:not(:first-child) {
   border-left: 1px solid var(--line);
-  padding-left: 28px;
-  padding-right: 0;
+  padding-left: 32px;
+  padding-right: 24px;
+}
+.experience-choice:active {
+  transform: scale(0.98);
 }
 .choice-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   width: 100%;
+}
+.choice-index {
   font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .choice-top svg {
-  color: var(--accent);
-  transition: transform 0.25s ease-out;
+  color: var(--muted);
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), color 200ms ease;
 }
 .experience-choice h2 {
-  font-size: clamp(36px, 4vw, 60px);
+  font-size: clamp(32px, 3.2vw, 48px);
   font-weight: 450;
-  letter-spacing: -0.04em;
-  line-height: 1.02;
-  margin: 24px 0 16px;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  margin: 28px 0 14px;
   color: var(--ink);
+  transition: color 200ms ease;
 }
 .experience-choice p {
-  font-size: 14px;
-  line-height: 1.7;
+  font-size: 13.5px;
+  line-height: 1.6;
   color: var(--muted);
-}
-.choice-cta {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  color: var(--accent);
-  font-size: 13px;
-  font-weight: 600;
-  margin-top: 24px;
+  max-width: 32ch;
 }
 .experience-choice:hover .choice-top svg {
-  transform: translateX(5px);
+  transform: translateX(4px);
+  color: var(--accent);
 }
 .experience-choice:hover h2 {
   color: var(--accent);
-}
-.welcome-bottom {
-  display: flex;
-  justify-content: space-between;
-  gap: 20px;
-  font-size: 11px;
-  color: var(--muted);
-  padding-top: 16px;
 }
 
 .mode-nav {
