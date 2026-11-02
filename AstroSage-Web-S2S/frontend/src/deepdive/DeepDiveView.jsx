@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  ArrowLeft, ArrowRight, Volume2, Mic, MicOff, Square, Expand, X, ExternalLink, Orbit, Sun, Moon
+  ArrowLeft, ArrowRight, Volume2, Mic, MicOff, Square, Expand, X, ExternalLink, Orbit, Sun, Moon,
+  RotateCcw, Sliders, Sparkles, Radio, Layers
 } from 'lucide-react';
 import { DEEP_DIVE_TOPICS, getTopicById } from './deepDiveData';
+import TopicInteractiveLab from './TopicInteractiveLab';
 import './deepdive.css';
 
 export default function DeepDiveView({ onNavigate }) {
@@ -12,6 +14,11 @@ export default function DeepDiveView({ onNavigate }) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
+  const [audioDuration, setAudioDuration] = useState(0);
+  const [audioCurrentTime, setAudioCurrentTime] = useState(0);
+  const [autoTour, setAutoTour] = useState(false);
+  const [spectralFilter, setSpectralFilter] = useState('natural');
+  const [viewMode, setViewMode] = useState('notes'); // 'notes' | 'lab'
   const [transcript, setTranscript] = useState('');
   const [isAnswering, setIsAnswering] = useState(false);
   const [qnaHistory, setQnaHistory] = useState([]);
@@ -39,6 +46,26 @@ export default function DeepDiveView({ onNavigate }) {
   const currentImages = currentTopic ? currentTopic.images : [];
   const activeImage = currentImages[activeImageIndex] || currentImages[0] || null;
 
+  const autoTourRef = useRef(autoTour);
+  autoTourRef.current = autoTour;
+  const activeChapterIndexRef = useRef(activeChapterIndex);
+  activeChapterIndexRef.current = activeChapterIndex;
+  const currentTopicRef = useRef(currentTopic);
+  currentTopicRef.current = currentTopic;
+
+  const formatTime = (t) => {
+    if (!t || isNaN(t)) return '0:00';
+    const m = Math.floor(t / 60);
+    const s = Math.floor(t % 60);
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  };
+
+  const rewindAudio = (sec = 10) => {
+    if (currentAudioRef.current) {
+      currentAudioRef.current.currentTime = Math.max(0, currentAudioRef.current.currentTime - sec);
+    }
+  };
+
   // Auto-switch image when chapter changes
   useEffect(() => {
     if (currentChapter && currentTopic) {
@@ -48,6 +75,46 @@ export default function DeepDiveView({ onNavigate }) {
       }
     }
   }, [activeChapterIndex, currentTopic]);
+
+  // Keyboard navigation shortcuts
+  useEffect(() => {
+    if (!selectedTopicId) return;
+    const handleKeyDown = (e) => {
+      if (/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName)) return;
+
+      if (['1', '2', '3', '4'].includes(e.key)) {
+        const idx = parseInt(e.key, 10) - 1;
+        if (currentTopic && idx < currentTopic.chapters.length) {
+          stopAudioPlayback();
+          setActiveChapterIndex(idx);
+        }
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        if (isPlayingAudio) {
+          stopAudioPlayback();
+        } else if (currentChapter) {
+          speakChapterText(currentChapter.spokenText);
+        }
+      } else if (e.key === 'ArrowLeft') {
+        setActiveImageIndex(i => (i > 0 ? i - 1 : currentImages.length - 1));
+      } else if (e.key === 'ArrowRight') {
+        setActiveImageIndex(i => (i < currentImages.length - 1 ? i + 1 : 0));
+      } else if (e.key === 't' || e.key === 'T') {
+        setViewMode(m => m === 'notes' ? 'lab' : 'notes');
+      } else if (e.key === 'f' || e.key === 'F') {
+        setIsModalOpen(true);
+      } else if (e.key === 'Escape') {
+        if (isModalOpen) {
+          setIsModalOpen(false);
+        } else {
+          stopAudioPlayback();
+          setSelectedTopicId(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedTopicId, isPlayingAudio, currentChapter, currentImages.length, isModalOpen, autoTour]);
 
   // Clean audio when leaving topic
   useEffect(() => {
@@ -157,14 +224,28 @@ export default function DeepDiveView({ onNavigate }) {
     const audio = new Audio(url);
     currentAudioRef.current = audio;
 
+    audio.ontimeupdate = () => {
+      if (audio.duration && !isNaN(audio.duration)) {
+        setAudioCurrentTime(audio.currentTime);
+        setAudioDuration(audio.duration);
+      }
+    };
+
     audio.onplay = () => setIsPlayingAudio(true);
     audio.onended = () => {
       setIsPlayingAudio(false);
+      setAudioCurrentTime(0);
       URL.revokeObjectURL(url);
       currentAudioRef.current = null;
+      if (autoTourRef.current && currentTopicRef.current) {
+        if (activeChapterIndexRef.current < currentTopicRef.current.chapters.length - 1) {
+          setActiveChapterIndex(i => i + 1);
+        }
+      }
     };
     audio.onerror = () => {
       setIsPlayingAudio(false);
+      setAudioCurrentTime(0);
       URL.revokeObjectURL(url);
       currentAudioRef.current = null;
     };
@@ -186,6 +267,7 @@ export default function DeepDiveView({ onNavigate }) {
     }
     setIsPlayingAudio(false);
     setAudioLoading(false);
+    setAudioCurrentTime(0);
 
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'interrupt' }));
@@ -415,7 +497,7 @@ export default function DeepDiveView({ onNavigate }) {
               <img
                 src={activeImage.image_url}
                 alt={activeImage.title}
-                className="stage-photo"
+                className={`stage-photo filter-${spectralFilter}`}
               />
             ) : (
               <div className="photo-placeholder">Image unavailable</div>
@@ -432,6 +514,29 @@ export default function DeepDiveView({ onNavigate }) {
             <div className="photo-scrim">
               <span className="photo-credit">{activeImage?.agency || activeImage?.observatory}</span>
               <h3 className="photo-title">{activeImage?.title}</h3>
+            </div>
+          </div>
+
+          {/* SPECTRAL WAVELENGTH BAND BAR */}
+          <div className="spectral-bar" aria-label="Observatory Spectral Band">
+            <span className="spectral-label"><Radio size={11} /> Spectral Band</span>
+            <div className="spectral-chips">
+              {[
+                { id: 'natural', label: 'Natural' },
+                { id: 'infrared', label: 'Infrared' },
+                { id: 'xray', label: 'X-Ray' },
+                { id: 'radio', label: 'Radio' },
+                { id: 'contrast', label: 'High-Pass' },
+              ].map(band => (
+                <button
+                  key={band.id}
+                  className={`spectral-chip ${spectralFilter === band.id ? 'active' : ''}`}
+                  onClick={() => setSpectralFilter(band.id)}
+                  title={`Simulated ${band.label} band`}
+                >
+                  {band.label}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -471,8 +576,28 @@ export default function DeepDiveView({ onNavigate }) {
           </div>
         </section>
 
-        {/* RIGHT COLUMN: CHAPTER NARRATIVES & KEY DATA */}
+        {/* RIGHT COLUMN: CHAPTER NARRATIVES, LAB & KEY DATA */}
         <section className="exhibit-editorial" aria-label="Topic Notes and Spoken Narrative">
+          {/* VIEW MODE SELECTOR: DOSSIER vs INTERACTIVE LAB */}
+          <div className="view-mode-bar">
+            <div className="view-mode-selector">
+              <button
+                className={`view-mode-btn ${viewMode === 'notes' ? 'active' : ''}`}
+                onClick={() => setViewMode('notes')}
+              >
+                <Layers size={13} />
+                <span>Research Dossier</span>
+              </button>
+              <button
+                className={`view-mode-btn ${viewMode === 'lab' ? 'active' : ''}`}
+                onClick={() => setViewMode('lab')}
+              >
+                <Sliders size={13} />
+                <span>Interactive Lab</span>
+              </button>
+            </div>
+          </div>
+
           {/* CHAPTER NAVIGATION TABS */}
           <div className="chapter-tabs" role="tablist">
             {currentTopic.chapters.map((ch, idx) => (
@@ -492,78 +617,105 @@ export default function DeepDiveView({ onNavigate }) {
             ))}
           </div>
 
-          {/* ACTIVE CHAPTER CARD */}
-          <div className="chapter-content-pane">
-            <div className="chapter-header">
-              <h2>{currentChapter?.title}</h2>
-              <div className="voice-audio-controls">
-                <button
-                  className={`audio-toggle-btn ${isPlayingAudio ? 'playing' : ''}`}
-                  onClick={() => {
-                    if (isPlayingAudio) {
-                      stopAudioPlayback();
-                    } else {
-                      speakChapterText(currentChapter?.spokenText);
-                    }
-                  }}
-                  aria-label={isPlayingAudio ? "Stop narration" : "Listen to narration"}
-                >
-                  {audioLoading ? (
-                    <span className="audio-loading-dot" />
-                  ) : isPlayingAudio ? (
-                    <>
-                      <Square size={12} fill="currentColor" />
-                      <span>Stop</span>
-                      <span className="audio-wave-anim">
-                        <span /><span /><span />
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Volume2 size={14} />
-                      <span>Listen</span>
-                    </>
+          {viewMode === 'notes' ? (
+            /* ACTIVE CHAPTER CARD */
+            <div className="chapter-content-pane">
+              <div className="chapter-header">
+                <h2>{currentChapter?.title}</h2>
+                <div className="voice-audio-controls">
+                  {isPlayingAudio && (
+                    <button
+                      className="audio-rewind-btn"
+                      onClick={() => rewindAudio(10)}
+                      title="Rewind 10 seconds"
+                    >
+                      <RotateCcw size={11} />
+                      <span>-10s</span>
+                    </button>
                   )}
-                </button>
+                  <button
+                    className={`auto-tour-btn ${autoTour ? 'active' : ''}`}
+                    onClick={() => setAutoTour(v => !v)}
+                    title={autoTour ? 'Auto tour enabled: will play all chapters sequentially' : 'Enable sequential tour'}
+                  >
+                    <Sparkles size={11} />
+                    <span>Auto Tour</span>
+                  </button>
+                  <button
+                    className={`audio-toggle-btn ${isPlayingAudio ? 'playing' : ''}`}
+                    onClick={() => {
+                      if (isPlayingAudio) {
+                        stopAudioPlayback();
+                      } else {
+                        speakChapterText(currentChapter?.spokenText);
+                      }
+                    }}
+                    aria-label={isPlayingAudio ? 'Stop narration' : 'Listen to narration'}
+                  >
+                    {audioLoading ? (
+                      <span className="audio-loading-dot" />
+                    ) : isPlayingAudio ? (
+                      <>
+                        <Square size={11} fill="currentColor" />
+                        <span>Stop</span>
+                        <span className="audio-time-stamp">
+                          {formatTime(audioCurrentTime)} / {formatTime(audioDuration)}
+                        </span>
+                        <span className="audio-wave-anim">
+                          <span /><span /><span />
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 size={13} />
+                        <span>Listen</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
-            </div>
 
-            {/* SPOKEN NARRATIVE PARAGRAPH */}
-            <p className="chapter-narrative">{currentChapter?.spokenText}</p>
+              {/* SPOKEN NARRATIVE PARAGRAPH */}
+              <p className="chapter-narrative">{currentChapter?.spokenText}</p>
 
-            {/* KEY DATA / RESEARCH FINDINGS */}
-            <div className="chapter-key-points">
-              <span className="key-points-heading">Key Observations & Data</span>
-              <ul className="key-points-list">
-                {currentChapter?.dossier.map((point, i) => (
-                  <li key={i} className="key-point-item">
-                    <span className="point-dash">—</span>
-                    <span>{point}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* LIVE CONVERSATION STREAM / Q&A FEED */}
-            {qnaHistory.length > 0 && (
-              <div className="qna-feed">
-                {qnaHistory.slice(-2).map((item, idx) => (
-                  <div key={idx} className={`qna-bubble ${item.role}`}>
-                    <span className="qna-speaker">{item.role === 'user' ? 'Question' : 'AstroSage'}</span>
-                    <p>{item.text}</p>
-                  </div>
-                ))}
-                {isAnswering && (
-                  <div className="qna-bubble assistant streaming">
-                    <span className="qna-speaker">AstroSage</span>
-                    <p>{transcript || 'Searching astrophysics catalog…'}</p>
-                  </div>
-                )}
+              {/* KEY DATA / RESEARCH FINDINGS */}
+              <div className="chapter-key-points">
+                <span className="key-points-heading">Key Observations & Data</span>
+                <ul className="key-points-list">
+                  {currentChapter?.dossier.map((point, i) => (
+                    <li key={i} className="key-point-item">
+                      <span className="point-dash">—</span>
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
-            )}
-          </div>
 
-          {/* BOTTOM DOCK: SPEECH & TEXT INPUT */}
+              {/* LIVE CONVERSATION STREAM / Q&A FEED */}
+              {qnaHistory.length > 0 && (
+                <div className="qna-feed">
+                  {qnaHistory.slice(-2).map((item, idx) => (
+                    <div key={idx} className={`qna-bubble ${item.role}`}>
+                      <span className="qna-speaker">{item.role === 'user' ? 'Question' : 'AstroSage'}</span>
+                      <p>{item.text}</p>
+                    </div>
+                  ))}
+                  {isAnswering && (
+                    <div className="qna-bubble assistant streaming">
+                      <span className="qna-speaker">AstroSage</span>
+                      <p>{transcript || 'Searching astrophysics catalog…'}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="chapter-content-pane lab-container-pane">
+              <TopicInteractiveLab topicId={selectedTopicId} />
+            </div>
+          )}
+
+          {/* BOTTOM DOCK: SPEECH & TEXT INPUT & KEYBOARD SHORTCUTS */}
           <div className="editorial-dock">
             <form onSubmit={handleSendText} className="dock-form">
               <input
@@ -580,7 +732,7 @@ export default function DeepDiveView({ onNavigate }) {
                 aria-label={micActive ? 'Stop listening' : 'Start microphone'}
                 title={micActive ? 'Mute' : 'Voice input'}
               >
-                {micActive ? <MicOff size={16} /> : <Mic size={16} />}
+                {micActive ? <MicOff size={15} /> : <Mic size={15} />}
               </button>
               <button
                 type="submit"
@@ -590,16 +742,19 @@ export default function DeepDiveView({ onNavigate }) {
                 Ask
               </button>
             </form>
-            {(isPlayingAudio || micActive) && (
-              <div className="dock-status-bar">
+            <div className="dock-status-bar">
+              <div className="dock-status-left">
                 {micActive && <span className="mic-active-tag">Listening…</span>}
                 {isPlayingAudio && (
                   <button className="dock-stop-btn" onClick={stopAudioPlayback}>
-                    <Square size={10} fill="currentColor" /> Stop audio
+                    <Square size={9} fill="currentColor" /> Stop audio
                   </button>
                 )}
               </div>
-            )}
+              <span className="keyboard-hints">
+                [1–4] Chapters · [Space] Voice · [← →] Photos · [T] Lab · [F] Fullscreen
+              </span>
+            </div>
           </div>
         </section>
       </main>
