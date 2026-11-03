@@ -10,8 +10,7 @@ export const TRIVIA_MODES = [
     shortTitle: 'All Cosmos',
     icon: '☀️',
     badge: 'Comprehensive',
-    subtitle: 'Cosmic all-rounder spanning all realms & eras',
-    description: 'Solar System, Deep Galaxy, General Relativity & CU Boulder discoveries.',
+    tagline: 'All cosmic realms & eras',
   },
   {
     id: 'solar-system',
@@ -19,8 +18,7 @@ export const TRIVIA_MODES = [
     shortTitle: 'Solar System',
     icon: '🪐',
     badge: 'Planetary',
-    subtitle: 'Sun, inner rocky worlds, gas giants & moons',
-    description: 'Orbital mechanics, Martian rovers, Saturnian rings & LASP missions.',
+    tagline: 'Sun, planets & moons',
   },
   {
     id: 'galaxy',
@@ -28,8 +26,7 @@ export const TRIVIA_MODES = [
     shortTitle: 'Milky Way',
     icon: '🌌',
     badge: 'Galactic',
-    subtitle: 'Milky Way spiral arms, nebulae & stellar remnants',
-    description: 'Stellar lifecycles, pulsars, exoplanets & Sagittarius A*.',
+    tagline: 'Milky Way spiral & stars',
   },
   {
     id: 'universe',
@@ -37,8 +34,7 @@ export const TRIVIA_MODES = [
     shortTitle: 'Cosmology',
     icon: '🔭',
     badge: 'Cosmology',
-    subtitle: 'Big Bang, cosmic microwave background & multiverse',
-    description: 'Dark energy, cosmic inflation, quantum multiverses & Einsteinian physics.',
+    tagline: 'Cosmology & dark energy',
   },
 ];
 
@@ -55,32 +51,28 @@ const DIFFICULTY_OPTIONS = [
     levelName: 'Easy',
     stars: '★',
     title: 'Stargazer',
-    subtitle: 'Planetary Wonders & Celestial Mechanics',
-    pointsLabel: '100 base pts',
+    pointsLabel: '100 pts',
   },
   {
     id: 'medium',
     levelName: 'Medium',
     stars: '★★',
     title: 'Astronomer',
-    subtitle: 'Stellar Evolution & Galactic Astrobiology',
-    pointsLabel: '150 base pts',
+    pointsLabel: '150 pts',
   },
   {
     id: 'hard',
     levelName: 'Hard',
     stars: '★★★',
     title: 'Astrophysicist',
-    subtitle: 'General Relativity, Quantum Fields & Cosmology',
-    pointsLabel: '250 base pts',
+    pointsLabel: '250 pts',
   },
   {
     id: 'all',
     levelName: 'Curated Mix',
     stars: '✦',
     title: 'All Levels',
-    subtitle: 'Multi-Tier Cosmic Expedition',
-    pointsLabel: 'Dynamic pts',
+    pointsLabel: 'Dynamic',
   },
 ];
 
@@ -345,20 +337,14 @@ export default function TriviaView({ onNavigate }) {
             <div className="setup-header">
               <div className="setup-top-badge-row">
                 <span className="setup-player-badge">
-                  <User size={13} /> Player: <strong>{playerName}</strong>
+                  <User size={13} /> Callsign: <strong>{playerName}</strong>
                   <button className="change-callsign-link" onClick={handleChangeName}>Change</button>
                 </span>
-                <div className="setup-guarantee-badges">
-                  <span className="setup-cu-guarantee-pill" title="Every round features at least 1 guaranteed CU Boulder discovery">
-                    🏔️ Guaranteed CU Boulder Discovery
-                  </span>
-                  <span className="setup-eyebrow-mini">6 Questions / Round</span>
-                </div>
+                <span className="setup-cu-guarantee-pill" title="Every round features at least 1 guaranteed CU Boulder discovery">
+                  🏔️ Guaranteed CU Boulder Question
+                </span>
               </div>
               <h2 className="setup-title">Choose your cosmic expedition.</h2>
-              <p className="setup-subtitle">
-                Select your cosmic domain and challenge tier below, or speak your selection.
-              </p>
             </div>
 
             {game.total > 0 && (
@@ -385,15 +371,13 @@ export default function TriviaView({ onNavigate }) {
               </div>
             )}
 
-            {/* Step 1: 4 Distinct Cosmic Domain Cards */}
+            {/* Cosmic Domain Selection */}
             <div className="setup-section-block">
               <div className="setup-section-heading">
-                <span className="section-step-num">Step 1</span>
-                <h3>Cosmic Domain</h3>
-                <span className="section-hint">4 Distinct Modes · Zero Repeated Questions</span>
+                <span className="section-category-label">1. Cosmic Domain</span>
               </div>
               <div className="mode-grid" role="radiogroup" aria-label="Cosmic Modes">
-                {TRIVIA_MODES.map((mode, idx) => {
+                {TRIVIA_MODES.map((mode) => {
                   const isSelected = (game.mode || 'everything') === mode.id;
                   return (
                     <button
@@ -404,19 +388,17 @@ export default function TriviaView({ onNavigate }) {
                       className={`mode-card ${isSelected ? 'selected' : ''}`}
                       onClick={() => actions.current.chooseMode?.(mode.id)}
                     >
-                      <div className="mode-card-header">
+                      <div className="mode-card-top">
                         <span className="mode-card-icon" aria-hidden="true">{mode.icon}</span>
-                        <span className="mode-card-badge">{mode.badge}</span>
-                        <span className="mode-card-num">[{idx + 1}]</span>
-                      </div>
-                      <h4 className="mode-card-title">{mode.title}</h4>
-                      <p className="mode-card-desc">{mode.description}</p>
-                      <div className="mode-card-status">
-                        {isSelected ? (
-                          <span className="mode-selected-pill"><Check size={11} /> Selected</span>
-                        ) : (
-                          <span className="mode-select-prompt">Select domain</span>
+                        {isSelected && (
+                          <span className="mode-card-check" aria-label="Selected">
+                            <Check size={14} />
+                          </span>
                         )}
+                      </div>
+                      <div className="mode-card-body">
+                        <h4 className="mode-card-title">{mode.title}</h4>
+                        <p className="mode-card-tagline">{mode.tagline}</p>
                       </div>
                     </button>
                   );
@@ -424,56 +406,54 @@ export default function TriviaView({ onNavigate }) {
               </div>
             </div>
 
-            {/* Step 2: 4 Difficulty Levels */}
+            {/* Difficulty Tier Selection */}
             <div className="setup-section-block">
               <div className="setup-section-heading">
-                <span className="section-step-num">Step 2</span>
-                <h3>Expedition Difficulty</h3>
-                <span className="section-hint">Base points scale with tier</span>
+                <span className="section-category-label">2. Challenge Tier</span>
               </div>
               <div className="difficulty-grid" role="group" aria-label="Difficulty levels">
-                {DIFFICULTY_OPTIONS.map((diff, idx) => {
-                  const isCurrent = (game.difficulty || 'all') === diff.id;
+                {DIFFICULTY_OPTIONS.map((diff) => {
+                  const isSelected = (game.difficulty || 'all') === diff.id;
                   return (
                     <button
                       key={diff.id}
                       type="button"
-                      className={`difficulty-card ${isCurrent ? 'selected' : ''}`}
-                      onClick={() => actions.current.chooseDifficulty?.(diff.id, game.mode || 'everything')}
+                      className={`difficulty-card ${isSelected ? 'selected' : ''}`}
+                      onClick={() => {
+                        if (isSelected) {
+                          actions.current.start?.(diff.id, game.mode || 'everything');
+                        } else {
+                          actions.current.selectDifficulty?.(diff.id);
+                        }
+                      }}
                       aria-label={`${diff.title}, ${diff.levelName}. ${diff.pointsLabel}.`}
                     >
-                      <div className="diff-card-top">
-                        <span className="diff-option-num">{idx + 1}</span>
+                      <div className="diff-card-header">
                         <span className={`diff-badge diff-${diff.id}`}>
                           {diff.stars} {diff.levelName}
                         </span>
+                        <span className="diff-points-tag">{diff.pointsLabel}</span>
                       </div>
                       <h4 className="diff-card-title">{diff.title}</h4>
-                      <p className="diff-card-subtitle">{diff.subtitle}</p>
-                      <div className="diff-card-footer">
-                        <span className="diff-points-tag">{diff.pointsLabel}</span>
-                        <span className="diff-action-prompt">
-                          Start <ArrowRight size={14} />
-                        </span>
-                      </div>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Launch Action Bar */}
+            {/* Prominent Launch Action Bar */}
             <div className="setup-launch-bar">
               <button
                 type="button"
                 className="primary-action setup-launch-btn"
                 onClick={() => actions.current.start?.(game.difficulty || 'all', game.mode || 'everything')}
               >
-                <span>Launch Expedition: <strong>{currentMode.shortTitle}</strong> ({currentDiff.title})</span>
-                <ArrowRight size={17} />
+                <span>Launch Expedition: <strong>{currentMode.title}</strong> · {currentDiff.title}</span>
+                <ArrowRight size={18} />
               </button>
             </div>
 
+            {/* Sleek 1-line Voice & Hotkeys Bar */}
             <div className={`setup-voice-bar ${game.mic ? 'voice-active' : 'voice-paused'}`}>
               <div className="voice-bar-left">
                 {game.mic ? (
@@ -481,42 +461,37 @@ export default function TriviaView({ onNavigate }) {
                     <span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" />
                   </span>
                 ) : (
-                  <MicOff size={16} className="voice-bar-icon" />
+                  <MicOff size={14} className="voice-bar-icon" />
                 )}
                 <span className="voice-bar-status">
-                  {phase === 'recognizing'
-                    ? 'Analyzing your voice command…'
-                    : game.mic
-                    ? 'Listening: Say “Solar System”, “Galaxy”, “Universe”, or “Stargazer” to start'
-                    : 'Voice input paused. Turn on mic or tap any domain & level above.'}
+                  {game.mic
+                    ? 'Voice ready: say a domain or difficulty to choose'
+                    : 'Voice off'}
                 </span>
+                {!game.mic && (
+                  <button
+                    type="button"
+                    className="voice-bar-enable-btn"
+                    onClick={() => actions.current.toggleMic?.()}
+                  >
+                    <Mic size={12} /> Enable voice
+                  </button>
+                )}
               </div>
-              {!game.mic && (
-                <button
-                  className="voice-bar-enable-btn"
-                  onClick={() => actions.current.toggleMic?.()}
-                >
-                  <Mic size={14} /> Enable voice
-                </button>
-              )}
+              <span className="setup-keys-hint">Keys [1–4] select domain · [Enter] launch</span>
             </div>
 
             {game.heard && (
               <p className="trivia-heard setup-heard">
-                <span>Heard voice command:</span> “{game.heard}”
+                <span>Heard:</span> “{game.heard}”
               </p>
             )}
 
-            {game.notice && (
+            {game.notice && !game.notice.toLowerCase().includes('cosmic domain') && (
               <p className="trivia-notice setup-notice" role="status">
                 {game.notice}
               </p>
             )}
-
-            <div className="setup-hints-bar">
-              <span>🎙️ Voice: Say domain (“Solar System”, “Galaxy”) & level name</span>
-              <span>⌨️ Keys: Press [1–4] for domain · [Enter] Launch Expedition</span>
-            </div>
           </div>
         ) : ['paused', 'empty', 'disconnected'].includes(phase) ? (
           <div className="trivia-empty">

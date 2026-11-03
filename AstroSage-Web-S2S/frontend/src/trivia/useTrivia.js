@@ -107,6 +107,9 @@ export default function useTrivia() {
         update({ phase: 'setup', question: null, result: null, notice: 'Choose a cosmic domain and difficulty.' });
         send({ type: 'change_mode' });
       },
+      selectDifficulty: difficulty => {
+        update({ difficulty });
+      },
       chooseDifficulty: (difficulty, modeOverride) => {
         stopAudio();
         const m = modeOverride || stateRef.current.mode || 'everything';
