@@ -3,6 +3,7 @@ import { ArrowRight, Orbit, Sun, Moon } from 'lucide-react';
 import InteractiveAI from './InteractiveAI';
 import TriviaView from './trivia/TriviaView';
 import DeepDiveView from './deepdive/DeepDiveView';
+import ErrorBoundary from './components/ErrorBoundary';
 import './trivia/trivia.css';
 
 export default function App() {
@@ -17,13 +18,13 @@ export default function App() {
     try { setNight(localStorage.getItem('astrosage-planetarium-theme') !== 'day'); } catch {}
     setMode(next); window.scrollTo(0, 0);
   };
-  if (mode === 'ai') return <InteractiveAI onNavigate={navigate} />;
-  if (mode === 'deepdive') return <DeepDiveView onNavigate={navigate} />;
+  if (mode === 'ai') return <ErrorBoundary onReset={() => setMode('home')}><InteractiveAI onNavigate={navigate} /></ErrorBoundary>;
+  if (mode === 'deepdive') return <ErrorBoundary onReset={() => setMode('home')}><DeepDiveView onNavigate={navigate} /></ErrorBoundary>;
   return <div className="app-shell">
     <a className="skip-link" href="#main-content">Skip to experiences</a>
     <header className="masthead"><div className="brand"><Orbit className="brand-mark" size={40} strokeWidth={1.6} aria-hidden="true" /><span translate="no">AstroSage<span className="brand-period">.</span></span></div><p className="brand-description">Your personal<br />planetarium.</p><div className="header-controls"><button className="theme-button" onClick={() => setNight(v => !v)} aria-label={night ? 'Switch to day view' : 'Switch to night view'}>{night ? <Sun size={17} /> : <Moon size={17} />}<span>{night ? 'Day view' : 'Night view'}</span></button></div></header>
     <main id="main-content">
-      {mode === 'trivia' ? <TriviaView onNavigate={navigate} /> : <section className="experience-welcome">
+      {mode === 'trivia' ? <ErrorBoundary onReset={() => setMode('home')}><TriviaView onNavigate={navigate} /></ErrorBoundary> : <section className="experience-welcome">
         <div className="welcome-intro">
           <h1>Explore the cosmos.</h1>
           <p>Select an experience to begin.</p>

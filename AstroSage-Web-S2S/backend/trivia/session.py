@@ -144,8 +144,8 @@ class TriviaSession:
         public={k:v for k,v in q.items() if k not in ('correct_index','explanation','evidence','source_index')}
         try:
             visual = await asyncio.wait_for(
-                asyncio.to_thread(resolve_space_visual, q['question'], q.get('concept') or q.get('id'), True),
-                timeout=4.0
+                asyncio.to_thread(resolve_space_visual, q['question'], q.get('concept') or q.get('id'), True, fast_only=True),
+                timeout=0.5
             )
         except Exception as exc:
             logging.getLogger('uvicorn.error').debug('Visual lookup failed for trivia question: %s', exc)

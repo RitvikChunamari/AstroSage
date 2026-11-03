@@ -114,7 +114,7 @@ export default function useTrivia() {
         stopAudio();
         const m = modeOverride || stateRef.current.mode || 'everything';
         try { localStorage.setItem('astrosage-trivia-mode-v1', m); } catch {}
-        update({ difficulty, mode: m, phase: 'loading', notice: `Starting ${difficulty === 'easy' ? 'Stargazer' : difficulty === 'hard' ? 'Astrophysicist' : difficulty === 'medium' ? 'Astronomer' : 'All Levels'}…` });
+        update({ difficulty, mode: m, isTransitioning: true, notice: `Starting ${difficulty === 'easy' ? 'Stargazer' : difficulty === 'hard' ? 'Astrophysicist' : difficulty === 'medium' ? 'Astronomer' : 'All Levels'}…` });
         send({ type: 'choose_difficulty', difficulty, mode: m });
       },
       start: (difficulty, mode) => {
@@ -122,17 +122,22 @@ export default function useTrivia() {
         const d = difficulty || stateRef.current.difficulty || 'all';
         const m = mode || stateRef.current.mode || 'everything';
         try { localStorage.setItem('astrosage-trivia-mode-v1', m); } catch {}
-        update({ difficulty: d, mode: m, phase: 'loading', notice: 'Launching expedition…' });
+        update({ difficulty: d, mode: m, isTransitioning: true, notice: 'Launching expedition…' });
         send({ type: 'start', difficulty: d, mode: m });
       },
       changeDifficulty: () => {
         stopAudio();
-        update({ phase: 'setup', question: null, result: null, notice: 'Choose a cosmic domain and difficulty level.' });
+        update({ phase: 'setup', question: null, result: null, isTransitioning: false, notice: 'Choose a cosmic domain and difficulty level.' });
         send({ type: 'change_difficulty' });
       },
-      next: () => { stopAudio(); update({ phase: 'loading', result: null, notice: '', heard: '' }); send({ type: 'next' }); },
-      pause: () => { stopAudio(); buffers = []; speaking = false; update({ phase: 'paused', notice: '' }); send({ type: 'pause' }); },
-      resume: () => { update({ phase: 'loading', notice: '' }); send({ type: 'resume' }); },
+      next: () => {
+        stopAudio();
+        // Maintain UI continuity between questions without setting phase: 'loading' to prevent blank screen flicker
+        update({ result: null, notice: '', heard: '', isTransitioning: true });
+        send({ type: 'next' });
+      },
+      pause: () => { stopAudio(); buffers = []; speaking = false; update({ phase: 'paused', isTransitioning: false, notice: '' }); send({ type: 'pause' }); },
+      resume: () => { update({ isTransitioning: true, notice: '' }); send({ type: 'resume' }); },
       play: () => { update({ phase: kind === 'question' ? 'reading' : (kind === 'setup' ? 'setup' : 'explaining') }); play(); },
       silent: () => {
         stopAudio();

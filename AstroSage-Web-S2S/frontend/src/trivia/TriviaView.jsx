@@ -265,11 +265,13 @@ export default function TriviaView({ onNavigate }) {
 
     <section className="trivia-layout centered-trivia-layout" aria-label="Astronomy trivia">
       <div className="trivia-play">
-        {waiting ? (
+        {(waiting && !q) ? (
           <div className="trivia-empty" role="status">
-            <Volume2 size={32} />
-            <h2>{phase === 'connecting' ? 'Connecting to your host…' : 'Finding your next question…'}</h2>
-            <p>{game.notice || 'A moment to get the universe talking.'}</p>
+            <div className="trivia-loading-orb">
+              <Orbit size={32} />
+            </div>
+            <h2>{phase === 'connecting' ? 'Connecting to your planetarium host…' : 'Preparing cosmic question…'}</h2>
+            <p>{game.notice || 'Calibrating cosmic telemetry.'}</p>
           </div>
         ) : (!hasEnteredName && phase === 'setup') ? (
           /* ===================================================================

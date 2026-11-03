@@ -381,6 +381,8 @@ def resolve_space_visual(query_text, concept_id=None, allow_fallback=False, **kw
     vis = reviewed_mission_visual(query_text)
     if vis and vis.get('image_url'):
         return vis
+    if allow_fallback or kwargs.get('fast_only'):
+        return dict(CELESTIAL_CATALOG["milky way"])
     res = fetch_nasa_open_image_sync(query_text)
     if (not res or not res.get('image_url')) and allow_fallback:
         res = dict(CELESTIAL_CATALOG["milky way"])

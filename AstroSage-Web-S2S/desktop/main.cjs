@@ -51,7 +51,13 @@ async function start() {
   log = fs.createWriteStream(logfile, { flags: 'a' });
   log.write(`\nAstroSage launch ${new Date().toISOString()} (${process.platform})\n`);
   window = new BrowserWindow({ width: 1440, height: 960, minWidth: 850, minHeight: 650, backgroundColor: '#101417', title: 'AstroSage',
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, autoplayPolicy: 'no-user-gesture-required' } });
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false } });
+  window.webContents.on('render-process-gone', (event, detailed) => {
+    log?.write(`[Compositor Alert] Render process gone: ${detailed?.reason}\n`);
+    if (detailed?.reason !== 'clean-exit' && !closing) {
+      window.reload();
+    }
+  });
   window.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   window.webContents.on('will-navigate', (event, url) => { if (url !== origin && !url.startsWith(`${origin}/`)) event.preventDefault(); });
   session.defaultSession.setPermissionCheckHandler((contents, permission, requestingOrigin, details) =>
@@ -133,6 +139,9 @@ async function stop() {
   try { fs.unlinkSync(path.join(app.getPath('userData'), 'running.json')); } catch {}
   log?.end();
 }
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows', 'true');
+app.commandLine.appendSwitch('disable-renderer-backgrounding', 'true');
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { window?.show(); window?.focus(); });
