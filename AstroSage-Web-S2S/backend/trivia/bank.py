@@ -159,6 +159,10 @@ def parse_difficulty(text):
     if re.search(r'\b(?:not|dont|never|neither|no)\b', text):
         return None
 
+    # Don't parse mode-specific domain names as difficulty
+    if re.search(r'\b(?:under (?:the )?sun|solar system|our galaxy|multiverse)\b', text):
+        return None
+
     word_map = {
         '1': 0, 'one': 0, 'won': 0, 'first': 0, '1st': 0,
         '2': 1, 'two': 1, 'to': 1, 'too': 1, 'second': 1, '2nd': 1,
@@ -169,9 +173,9 @@ def parse_difficulty(text):
     has_easy = bool(re.search(r'\b(?:stargazer|star gazer|easy|beginner|basic|starter|tier 1|level 1|option 1)\b', text))
     has_med = bool(re.search(r'\b(?:astronomer|medium|intermediate|moderate|normal|tier 2|level 2|option 2)\b', text))
     has_hard = bool(re.search(r'\b(?:astrophysicist|astro physicist|astrophysics|hard|difficult|expert|xpert|advanced|tier 3|level 3|option 3)\b', text))
-    has_all = bool(re.search(r'\b(?:all levels|all level|all|mix|mixed|curated mix|everything|any|tier 4|level 4|option 4)\b', text))
+    has_all = bool(re.search(r'\b(?:all levels|all level|mix|mixed|curated mix|all tiers|tier 4|level 4|option 4)\b', text))
 
-    m_level = re.search(r'\b(?:level|tier|mode|option|number|choice)\s+(?:number\s+)?([a-z0-9]+)\b', text)
+    m_level = re.search(r'\b(?:level|tier|option|number|choice)\s+(?:number\s+)?([a-z0-9]+)\b', text)
     if m_level and m_level.group(1) in word_map:
         idx = word_map[m_level.group(1)]
         if idx == 0: has_easy = True
@@ -201,6 +205,68 @@ def parse_difficulty(text):
     if len(matches) == 1:
         return matches[0]
     return None
+
+def parse_mode(text):
+    if not text or not isinstance(text, str):
+        return None
+    text = normalized(text)
+    if not text:
+        return None
+    if re.search(r'\b(?:not|dont|never|neither|no)\b', text):
+        return None
+
+    word_map = {
+        '1': 0, 'one': 0, 'first': 0, '1st': 0,
+        '2': 1, 'two': 1, 'second': 1, '2nd': 1,
+        '3': 2, 'three': 2, 'third': 2, '3rd': 2,
+        '4': 3, 'four': 3, 'fourth': 3, '4th': 3,
+    }
+
+    has_everything = bool(re.search(r'\b(?:ever[y]?thing under (?:the )?sun|everthing|everything|all topics|all astronomy|all wonders|all cosmos|all of the cosmos|the cosmos)\b', text))
+    has_solar = bool(re.search(r'\b(?:our solar system|solar system|solar|sun and planets|planets and moons|the planets|planets|planetary)\b', text))
+    has_galaxy = bool(re.search(r'\b(?:our galaxy|galaxy|milky way|milkyway|galaxies|stars and nebulae)\b', text))
+    has_universe = bool(re.search(r'\b(?:universe and multiverse|universe & multiverse|universe and multi verse|universe or multiverse|multiverse|multi verse|universe|cosmology|deep cosmos|spacetime|deep spacetime)\b', text))
+
+    m_mode = re.search(r'\b(?:mode|track|category|topic|domain)\s+(?:number\s+)?([a-z0-9]+)\b', text)
+    if m_mode and m_mode.group(1) in word_map:
+        idx = word_map[m_mode.group(1)]
+        if idx == 0: has_everything = True
+        elif idx == 1: has_solar = True
+        elif idx == 2: has_galaxy = True
+        elif idx == 3: has_universe = True
+
+    m_ord = re.search(r'\b(first|second|third|fourth|1st|2nd|3rd|4th)\s+(?:mode|track|topic|domain)\b', text)
+    if m_ord and m_ord.group(1) in word_map:
+        idx = word_map[m_ord.group(1)]
+        if idx == 0: has_everything = True
+        elif idx == 1: has_solar = True
+        elif idx == 2: has_galaxy = True
+        elif idx == 3: has_universe = True
+
+    matches = []
+    if has_everything: matches.append('everything')
+    if has_solar: matches.append('solar-system')
+    if has_galaxy: matches.append('galaxy')
+    if has_universe: matches.append('universe')
+
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+def question_matches_mode(q, mode):
+    if not mode or mode in ('everything', 'all'):
+        return True
+    if q.get('mode') == mode:
+        return True
+    if isinstance(q.get('modes'), list) and mode in q['modes']:
+        return True
+    from .seeds import get_mode_for_question, get_modes_for_question
+    inferred = get_mode_for_question(q.get('category', ''), q.get('concept', ''))
+    if inferred == mode:
+        return True
+    if mode in get_modes_for_question(q.get('category', ''), q.get('concept', '')):
+        return True
+    return False
 
 def generate_astro_title(player_name: str, score: int, points: int = 0, best_streak: int = 0, difficulty: str = 'all') -> str:
     name = (player_name or 'Stargazer').strip()
@@ -292,7 +358,7 @@ class TriviaBank:
         self.db.execute('CREATE TABLE IF NOT EXISTS questions (id TEXT PRIMARY KEY, concept TEXT UNIQUE, body TEXT NOT NULL)')
         self.db.execute('CREATE TABLE IF NOT EXISTS seen (session TEXT, question TEXT, correct INTEGER, PRIMARY KEY(session,question))')
 
-        # Schema migration: ensure seen table has points, time_left, and difficulty columns
+        # Schema migration: ensure seen table has points, time_left, difficulty, and mode columns
         cols = {r[1] for r in self.db.execute('PRAGMA table_info(seen)').fetchall()}
         if 'points' not in cols:
             self.db.execute('ALTER TABLE seen ADD COLUMN points INTEGER DEFAULT 0')
@@ -300,6 +366,8 @@ class TriviaBank:
             self.db.execute('ALTER TABLE seen ADD COLUMN time_left REAL DEFAULT 0')
         if 'difficulty' not in cols:
             self.db.execute('ALTER TABLE seen ADD COLUMN difficulty TEXT DEFAULT "medium"')
+        if 'mode' not in cols:
+            self.db.execute('ALTER TABLE seen ADD COLUMN mode TEXT DEFAULT "everything"')
 
         # Persistent Leaderboard Table
         self.db.execute('''
@@ -316,6 +384,9 @@ class TriviaBank:
                 timestamp REAL NOT NULL
             )
         ''')
+        lb_cols = {r[1] for r in self.db.execute('PRAGMA table_info(leaderboard)').fetchall()}
+        if 'mode' not in lb_cols:
+            self.db.execute('ALTER TABLE leaderboard ADD COLUMN mode TEXT DEFAULT "everything"')
         self.db.execute('CREATE INDEX IF NOT EXISTS idx_leaderboard_points ON leaderboard (points DESC)')
         self.db.commit()
 
@@ -326,13 +397,21 @@ class TriviaBank:
 
         self._seed_initial_leaderboard()
 
-        # Backfill difficulty for existing questions in the database
+        # Backfill difficulty and mode for existing questions in the database
         rows = self.db.execute('SELECT id, body FROM questions').fetchall()
         for r_id, r_body in rows:
             try:
                 data = json.loads(r_body)
+                updated = False
                 if 'difficulty' not in data or data['difficulty'] not in ('easy', 'medium', 'hard'):
                     data['difficulty'] = 'medium'
+                    updated = True
+                if 'mode' not in data or data['mode'] not in ('everything', 'solar-system', 'galaxy', 'universe'):
+                    from .seeds import get_mode_for_question, get_modes_for_question
+                    data['mode'] = get_mode_for_question(data.get('category',''), data.get('concept',''))
+                    data['modes'] = get_modes_for_question(data.get('category',''), data.get('concept',''))
+                    updated = True
+                if updated:
                     self.db.execute('UPDATE questions SET body=? WHERE id=?', (json.dumps(data), r_id))
             except Exception:
                 pass
@@ -343,14 +422,14 @@ class TriviaBank:
         if count == 0:
             now = time.time()
             seeds = [
-                ("Kalpana Chawla", "Cosmic Pioneer [Kalpana Chawla]", 6, 6, 1450, 100, 6, "hard", now - 3600 * 24 * 3),
-                ("Carl Wieman", "Bose-Einstein Luminary [Carl Wieman]", 6, 6, 1380, 100, 6, "hard", now - 3600 * 24 * 2),
-                ("Larry Esposito", "Saturn Ringmaster [Larry Esposito]", 5, 6, 1210, 83, 5, "medium", now - 3600 * 24),
-                ("Scott Carpenter", "Aurora Pioneer [Scott Carpenter]", 5, 6, 1080, 83, 4, "easy", now - 3600 * 12),
-                ("Wallace Fiske", "Planetarium Benefactor [Wallace Fiske]", 4, 6, 950, 67, 3, "medium", now - 3600 * 6),
+                ("Kalpana Chawla", "Cosmic Pioneer [Kalpana Chawla]", 6, 6, 1450, 100, 6, "hard", "everything", now - 3600 * 24 * 3),
+                ("Carl Wieman", "Bose-Einstein Luminary [Carl Wieman]", 6, 6, 1380, 100, 6, "hard", "everything", now - 3600 * 24 * 2),
+                ("Larry Esposito", "Saturn Ringmaster [Larry Esposito]", 5, 6, 1210, 83, 5, "medium", "solar-system", now - 3600 * 24),
+                ("Scott Carpenter", "Aurora Pioneer [Scott Carpenter]", 5, 6, 1080, 83, 4, "easy", "solar-system", now - 3600 * 12),
+                ("Wallace Fiske", "Planetarium Benefactor [Wallace Fiske]", 4, 6, 950, 67, 3, "medium", "galaxy", now - 3600 * 6),
             ]
             self.db.executemany(
-                'INSERT INTO leaderboard (player_name, astro_title, score, total, points, accuracy, best_streak, difficulty, timestamp) VALUES (?,?,?,?,?,?,?,?,?)',
+                'INSERT INTO leaderboard (player_name, astro_title, score, total, points, accuracy, best_streak, difficulty, mode, timestamp) VALUES (?,?,?,?,?,?,?,?,?,?)',
                 seeds
             )
             self.db.commit()
@@ -359,6 +438,9 @@ class TriviaBank:
         if not validate(q): return False
         if 'difficulty' not in q or q['difficulty'] not in ('easy', 'medium', 'hard'):
             q = dict(q, difficulty='medium')
+        if 'mode' not in q or q['mode'] not in ('everything', 'solar-system', 'galaxy', 'universe'):
+            from .seeds import get_mode_for_question, get_modes_for_question
+            q = dict(q, mode=get_mode_for_question(q.get('category',''), q.get('concept','')), modes=get_modes_for_question(q.get('category',''), q.get('concept','')))
         if q.get('is_cu') or q.get('category') == 'CU Astrophysics & Fiske':
             q['is_cu'] = True
         concept = normalized(q['concept'])
@@ -373,6 +455,10 @@ class TriviaBank:
                 updated = False
                 if match.get('difficulty') != q.get('difficulty'):
                     match['difficulty'] = q.get('difficulty', 'medium')
+                    updated = True
+                if match.get('mode') != q.get('mode'):
+                    match['mode'] = q.get('mode', 'everything')
+                    match['modes'] = q.get('modes', ['everything'])
                     updated = True
                 if q.get('is_cu') and not match.get('is_cu'):
                     match['is_cu'] = True
@@ -421,11 +507,16 @@ class TriviaBank:
             accuracy=accuracy
         )
 
-    def reset_seen(self, session, difficulty=None):
+    def reset_seen(self, session, difficulty=None, mode=None):
+        query = 'DELETE FROM seen WHERE session=?'
+        params = [session]
         if difficulty and difficulty != 'all':
-            self.db.execute('DELETE FROM seen WHERE session=? AND difficulty=?', (session, difficulty))
-        else:
-            self.db.execute('DELETE FROM seen WHERE session=?', (session,))
+            query += ' AND difficulty=?'
+            params.append(difficulty)
+        if mode and mode not in ('everything', 'all'):
+            query += ' AND mode=?'
+            params.append(mode)
+        self.db.execute(query, params)
         self.db.commit()
 
     def reset_score(self, session):
@@ -446,56 +537,51 @@ class TriviaBank:
             'jack swigert', 'jun ye', 'mccandless', 'dan baker', 'daniel baker'
         ))
 
-    def available(self, session, difficulty='all'):
+    def available(self, session, difficulty='all', mode='everything'):
         seen = {r[0] for r in self.db.execute('SELECT question FROM seen WHERE session=?', (session,))}
         pool = [q for q in self.all() if q['id'] not in seen and (q.get('origin') == 'curated' or q.get('reviewed') is True)]
+        if mode and mode not in ('everything', 'all'):
+            pool = [q for q in pool if question_matches_mode(q, mode)]
         if difficulty and difficulty != 'all':
             pool = [q for q in pool if q.get('difficulty') == difficulty]
         return pool
 
-    def available_cu(self, session=None, difficulty='all'):
+    def available_cu(self, session=None, difficulty='all', mode='everything'):
         seen = set()
         if session:
             seen = {r[0] for r in self.db.execute('SELECT question FROM seen WHERE session=?', (session,))}
         pool = [q for q in self.all() if q['id'] not in seen and self.is_cu_question(q)]
+        if mode and mode not in ('everything', 'all'):
+            mode_pool = [q for q in pool if question_matches_mode(q, mode)]
+            if mode_pool:
+                pool = mode_pool
         if difficulty and difficulty != 'all':
             diff_pool = [q for q in pool if q.get('difficulty') == difficulty]
             if diff_pool:
                 return diff_pool
         return pool
 
-    def take_cu(self, session, difficulty='all', **kwargs):
-        return self.take_cu_question(session, difficulty=difficulty)
+    def take_cu(self, session, difficulty='all', mode='everything', **kwargs):
+        return self.take_cu_question(session, difficulty=difficulty, mode=mode)
 
-    def take_cu_question(self, session, difficulty='all'):
-        choices = self.available_cu(session, difficulty=difficulty)
-        if not choices:
-            # If all CU questions were seen, reset seen CU questions for this session so we can draw again
-            all_cu = [q for q in self.all() if self.is_cu_question(q)]
-            if difficulty and difficulty != 'all':
-                diff_cu = [q for q in all_cu if q.get('difficulty') == difficulty]
-                if diff_cu:
-                    all_cu = diff_cu
-            all_cu_ids = [q['id'] for q in all_cu]
-            if all_cu_ids:
-                placeholders = ','.join('?' for _ in all_cu_ids)
-                self.db.execute(f'DELETE FROM seen WHERE session=? AND question IN ({placeholders})', [session] + all_cu_ids)
-                self.db.commit()
-                choices = self.available_cu(session, difficulty=difficulty)
-
-        if not choices:
-            all_cu = [q for q in self.all() if self.is_cu_question(q)]
-            if all_cu:
-                choices = [q for q in all_cu if difficulty == 'all' or q.get('difficulty') == difficulty] or all_cu
+    def take_cu_question(self, session, difficulty='all', mode='everything'):
+        choices = self.available_cu(session, difficulty=difficulty, mode=mode)
+        if not choices and difficulty != 'all':
+            # Try other difficulties within this mode before giving up
+            choices = self.available_cu(session, difficulty='all', mode=mode)
+        if not choices and mode and mode not in ('everything', 'all'):
+            # Try any unseen CU question across all modes
+            choices = self.available_cu(session, difficulty='all', mode='everything')
 
         if not choices:
             return None
 
         q = dict(random.choice(choices))
         diff = q.get('difficulty', 'medium')
+        q_mode = q.get('mode', mode or 'everything')
         self.db.execute(
-            'INSERT OR REPLACE INTO seen (session, question, correct, points, time_left, difficulty) VALUES (?,?,NULL,0,0,?)',
-            (session, q['id'], diff)
+            'INSERT OR REPLACE INTO seen (session, question, correct, points, time_left, difficulty, mode) VALUES (?,?,NULL,0,0,?,?)',
+            (session, q['id'], diff, q_mode)
         )
         self.db.commit()
         order = list(range(4)); random.shuffle(order)
@@ -504,33 +590,19 @@ class TriviaBank:
         q['is_cu'] = True
         return q
 
-    def take(self, session, difficulty='all', cu_only=False, exclude_cu=False, exclude_category=None, category=None, **kwargs):
+    def take(self, session, difficulty='all', mode='everything', cu_only=False, exclude_cu=False, exclude_category=None, category=None, **kwargs):
         if cu_only or category == 'CU Astrophysics':
-            return self.take_cu_question(session, difficulty=difficulty)
+            return self.take_cu_question(session, difficulty=difficulty, mode=mode)
 
         if exclude_category == 'CU Astrophysics':
             exclude_cu = True
 
-        choices = self.available(session, difficulty=difficulty)
+        choices = self.available(session, difficulty=difficulty, mode=mode)
         if exclude_cu:
             non_cu = [q for q in choices if not self.is_cu_question(q)]
             if not non_cu:
-                # All non-CU questions for this difficulty were seen. Reset seen non-CU questions for this session to recycle.
-                all_non_cu = [q for q in self.all() if not self.is_cu_question(q)]
-                if difficulty and difficulty != 'all':
-                    diff_non_cu = [q for q in all_non_cu if q.get('difficulty') == difficulty]
-                    if diff_non_cu:
-                        all_non_cu = diff_non_cu
-                non_cu_ids = [q['id'] for q in all_non_cu]
-                if non_cu_ids:
-                    placeholders = ','.join('?' for _ in non_cu_ids)
-                    self.db.execute(f'DELETE FROM seen WHERE session=? AND question IN ({placeholders})', [session] + non_cu_ids)
-                    self.db.commit()
-                choices = [q for q in self.available(session, difficulty=difficulty) if not self.is_cu_question(q)]
-                if not choices and all_non_cu:
-                    choices = all_non_cu
-            else:
-                choices = non_cu
+                return None
+            choices = non_cu
         elif exclude_category:
             filtered = [q for q in choices if q.get('category') != exclude_category]
             if filtered:
@@ -542,9 +614,10 @@ class TriviaBank:
         news = [q for q in choices if q.get('origin') == 'discovery']
         q = dict(random.choice(news if news and random.random() < .35 else choices))
         diff = q.get('difficulty', 'medium')
+        q_mode = q.get('mode', mode or 'everything')
         self.db.execute(
-            'INSERT OR REPLACE INTO seen (session, question, correct, points, time_left, difficulty) VALUES (?,?,NULL,0,0,?)',
-            (session, q['id'], diff)
+            'INSERT OR REPLACE INTO seen (session, question, correct, points, time_left, difficulty, mode) VALUES (?,?,NULL,0,0,?,?)',
+            (session, q['id'], diff, q_mode)
         )
         self.db.commit()
         order = list(range(4)); random.shuffle(order)
@@ -553,14 +626,14 @@ class TriviaBank:
         q['is_cu'] = self.is_cu_question(q)
         return q
 
-    def record_leaderboard_entry(self, player_name, astro_title, score, total, points, accuracy, best_streak, difficulty):
+    def record_leaderboard_entry(self, player_name, astro_title, score, total, points, accuracy, best_streak, difficulty, mode='everything'):
         ts = time.time()
         name = (player_name or 'Stargazer').strip()[:30] or 'Stargazer'
         title = astro_title or f"Cosmic Voyager [{name}]"
         self.db.execute(
-            '''INSERT INTO leaderboard (player_name, astro_title, score, total, points, accuracy, best_streak, difficulty, timestamp)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-            (name, title, int(score), int(total), int(points), int(accuracy), int(best_streak), str(difficulty), ts)
+            '''INSERT INTO leaderboard (player_name, astro_title, score, total, points, accuracy, best_streak, difficulty, mode, timestamp)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+            (name, title, int(score), int(total), int(points), int(accuracy), int(best_streak), str(difficulty), str(mode or 'everything'), ts)
         )
         self.db.commit()
 
@@ -569,7 +642,7 @@ class TriviaBank:
             (int(points),)
         ).fetchone()[0]
 
-        leaderboard = self.get_leaderboard(limit=10)
+        leaderboard = self.get_leaderboard(limit=10, mode=mode)
         return {
             "rank": rank,
             "entry": {
@@ -582,20 +655,31 @@ class TriviaBank:
                 "accuracy": accuracy,
                 "best_streak": best_streak,
                 "difficulty": difficulty,
+                "mode": mode or 'everything',
                 "timestamp": ts
             },
             "leaderboard": leaderboard,
             "is_high_score": rank <= 3
         }
 
-    def get_leaderboard(self, limit=10):
-        rows = self.db.execute(
-            '''SELECT id, player_name, astro_title, score, total, points, accuracy, best_streak, difficulty, timestamp
-               FROM leaderboard
-               ORDER BY points DESC, timestamp ASC
-               LIMIT ?''',
-            (limit,)
-        ).fetchall()
+    def get_leaderboard(self, limit=10, mode=None):
+        if mode and mode not in ('everything', 'all'):
+            rows = self.db.execute(
+                '''SELECT id, player_name, astro_title, score, total, points, accuracy, best_streak, difficulty, timestamp, mode
+                   FROM leaderboard
+                   WHERE mode=? OR mode='everything'
+                   ORDER BY points DESC, timestamp ASC
+                   LIMIT ?''',
+                (mode, limit)
+            ).fetchall()
+        else:
+            rows = self.db.execute(
+                '''SELECT id, player_name, astro_title, score, total, points, accuracy, best_streak, difficulty, timestamp, mode
+                   FROM leaderboard
+                   ORDER BY points DESC, timestamp ASC
+                   LIMIT ?''',
+                (limit,)
+            ).fetchall()
         return [
             {
                 "id": r[0],
@@ -608,13 +692,15 @@ class TriviaBank:
                 "accuracy": r[6],
                 "best_streak": r[7],
                 "difficulty": r[8],
-                "timestamp": r[9]
+                "timestamp": r[9],
+                "mode": r[10] if len(r) > 10 else "everything"
             }
             for r in rows
         ]
 
     def record(self, session, q, correct, time_left=0.0):
         diff = q.get('difficulty', 'medium')
+        mode = q.get('mode', 'everything')
         base_map = {'easy': 100, 'medium': 150, 'hard': 250}
         base_points = base_map.get(diff, 150)
         speed_bonus = max(0, min(150, int(round(float(time_left) * 10)))) if correct else 0

@@ -227,15 +227,20 @@ async def websocket_endpoint(websocket: WebSocket):
 
 @app.websocket("/ws/trivia")
 async def trivia_websocket(websocket: WebSocket):
-    session = TriviaSession(websocket, trivia_bank, tts, recognize_audio, stt_executor, harvester, websocket.query_params.get("session", ""))
+    mode = websocket.query_params.get("mode", "everything")
+    session = TriviaSession(
+        websocket, trivia_bank, tts, recognize_audio, stt_executor, harvester,
+        websocket.query_params.get("session", ""),
+        mode=mode
+    )
     try:
         await session.run()
     except WebSocketDisconnect:
         pass
 
 @app.get("/api/trivia/leaderboard")
-async def get_trivia_leaderboard(limit: int = 15):
-    entries = trivia_bank.get_leaderboard(limit=limit)
+async def get_trivia_leaderboard(limit: int = 15, mode: str = None):
+    entries = trivia_bank.get_leaderboard(limit=limit, mode=mode)
     return {"leaderboard": entries}
 
 @app.post("/api/trivia/leaderboard")
@@ -246,6 +251,7 @@ async def record_trivia_leaderboard(entry: dict):
     points = int(entry.get("points", 0))
     best_streak = int(entry.get("best_streak", 0))
     difficulty = entry.get("difficulty", "medium")
+    mode = entry.get("mode", "everything")
     accuracy = int(entry.get("accuracy", round((score / total) * 100) if total > 0 else 0))
     astro_title = entry.get("astro_title") or f"Cosmic Voyager [{player_name}]"
 
@@ -257,7 +263,8 @@ async def record_trivia_leaderboard(entry: dict):
         points=points,
         accuracy=accuracy,
         best_streak=best_streak,
-        difficulty=difficulty
+        difficulty=difficulty,
+        mode=mode
     )
     return {"status": "ok", "entry": saved.get("entry", saved), "rank": saved.get("rank", 1)}
 

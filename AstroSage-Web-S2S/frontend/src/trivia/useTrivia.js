@@ -21,6 +21,10 @@ export default function useTrivia() {
     bestStreak: 0,
     accuracy: 0,
     difficulty: 'all',
+    mode: (() => {
+      try { return localStorage.getItem('astrosage-trivia-mode-v1') || 'everything'; }
+      catch { return 'everything'; }
+    })(),
     round: 1,
     roundQuestion: 0,
     roundTotal: 6,
@@ -88,14 +92,39 @@ export default function useTrivia() {
         if (stateRef.current.phase !== 'answering') return;
         send({ type: 'answer', index, question_id: stateRef.current.question.id });
       },
-      chooseDifficulty: difficulty => {
+      chooseMode: (mode, start = false) => {
+        try { localStorage.setItem('astrosage-trivia-mode-v1', mode); } catch {}
+        update({ mode });
+        send({ type: 'choose_mode', mode, start });
+      },
+      setMode: mode => {
+        try { localStorage.setItem('astrosage-trivia-mode-v1', mode); } catch {}
+        update({ mode });
+        send({ type: 'set_mode', mode });
+      },
+      changeMode: () => {
         stopAudio();
-        update({ difficulty, phase: 'loading', notice: `Starting ${difficulty === 'easy' ? 'Stargazer' : difficulty === 'hard' ? 'Astrophysicist' : difficulty === 'medium' ? 'Astronomer' : 'All Levels'}…` });
-        send({ type: 'choose_difficulty', difficulty });
+        update({ phase: 'setup', question: null, result: null, notice: 'Choose a cosmic domain and difficulty.' });
+        send({ type: 'change_mode' });
+      },
+      chooseDifficulty: (difficulty, modeOverride) => {
+        stopAudio();
+        const m = modeOverride || stateRef.current.mode || 'everything';
+        try { localStorage.setItem('astrosage-trivia-mode-v1', m); } catch {}
+        update({ difficulty, mode: m, phase: 'loading', notice: `Starting ${difficulty === 'easy' ? 'Stargazer' : difficulty === 'hard' ? 'Astrophysicist' : difficulty === 'medium' ? 'Astronomer' : 'All Levels'}…` });
+        send({ type: 'choose_difficulty', difficulty, mode: m });
+      },
+      start: (difficulty, mode) => {
+        stopAudio();
+        const d = difficulty || stateRef.current.difficulty || 'all';
+        const m = mode || stateRef.current.mode || 'everything';
+        try { localStorage.setItem('astrosage-trivia-mode-v1', m); } catch {}
+        update({ difficulty: d, mode: m, phase: 'loading', notice: 'Launching expedition…' });
+        send({ type: 'start', difficulty: d, mode: m });
       },
       changeDifficulty: () => {
         stopAudio();
-        update({ phase: 'setup', question: null, result: null, notice: 'Choose a difficulty level.' });
+        update({ phase: 'setup', question: null, result: null, notice: 'Choose a cosmic domain and difficulty level.' });
         send({ type: 'change_difficulty' });
       },
       next: () => { stopAudio(); update({ phase: 'loading', result: null, notice: '', heard: '' }); send({ type: 'next' }); },
@@ -163,7 +192,8 @@ export default function useTrivia() {
 
       update({ phase: 'connecting', notice: 'Connecting to trivia host…' });
       const base = window.location.port === '5173' ? 'localhost:8000' : window.location.host;
-      ws = new WebSocket(`${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${base}/ws/trivia?session=${encodeURIComponent(sessionRef.current)}`);
+      const initialMode = stateRef.current.mode || 'everything';
+      ws = new WebSocket(`${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${base}/ws/trivia?session=${encodeURIComponent(sessionRef.current)}&mode=${encodeURIComponent(initialMode)}`);
       ws.onmessage = event => {
         if (disposed) return;
         if (typeof event.data !== 'string') {
@@ -190,19 +220,35 @@ export default function useTrivia() {
               bestStreak: data.best_streak || 0,
               accuracy: data.accuracy || 0,
               difficulty: data.difficulty || stateRef.current.difficulty || 'all',
+              mode: data.mode || stateRef.current.mode || 'everything',
               round: data.round || 1,
               roundQuestion: data.round_question || 0,
               roundTotal: data.round_total || 6,
               roundCorrect: 0,
               roundPoints: 0,
               roundComplete: false,
-              notice: 'Say a level (“Stargazer”, “Astronomer”, “Astrophysicist”, “All levels”) or tap an option to begin.',
+              notice: 'Select a cosmic domain & difficulty level, or say your choice.',
               heard: '',
+            });
+            break;
+          case 'mode_selected':
+            if (data.mode) {
+              try { localStorage.setItem('astrosage-trivia-mode-v1', data.mode); } catch {}
+            }
+            update({
+              mode: data.mode,
+              heard: data.heard || stateRef.current.heard,
+              notice: `Cosmic domain: ${
+                data.mode === 'solar-system' ? 'Our Solar System' :
+                data.mode === 'galaxy' ? 'Our Galaxy' :
+                data.mode === 'universe' ? 'Universe & Multiverse' : 'Everything Under the Sun'
+              }`,
             });
             break;
           case 'difficulty_selected':
             update({
               difficulty: data.difficulty,
+              mode: data.mode || stateRef.current.mode,
               heard: data.heard || stateRef.current.heard,
               notice: `Level selected: ${data.difficulty === 'easy' ? 'Stargazer' : data.difficulty === 'hard' ? 'Astrophysicist' : data.difficulty === 'medium' ? 'Astronomer' : 'All Levels'}`,
             });
@@ -210,7 +256,7 @@ export default function useTrivia() {
           case 'setup_retry':
             update({
               phase: 'setup',
-              notice: data.message || 'Say “Stargazer”, “Astronomer”, “Astrophysicist”, or “All levels”, or tap an option.',
+              notice: data.message || 'Say a domain or level (“Solar System”, “Galaxy”, “Stargazer”), or tap an option.',
               heard: data.heard || stateRef.current.heard,
             });
             break;
@@ -227,6 +273,7 @@ export default function useTrivia() {
               bestStreak: data.best_streak || 0,
               accuracy: data.accuracy || 0,
               difficulty: data.difficulty || stateRef.current.difficulty,
+              mode: data.mode || stateRef.current.mode || 'everything',
               round: data.round || 1,
               roundQuestion: data.round_question || 1,
               roundTotal: data.round_total || 6,
@@ -257,6 +304,7 @@ export default function useTrivia() {
               streak: data.streak || 0,
               bestStreak: data.best_streak || 0,
               accuracy: data.accuracy || 0,
+              mode: data.mode || stateRef.current.mode,
               round: data.round || stateRef.current.round || 1,
               roundQuestion: data.round_question || stateRef.current.roundQuestion || 1,
               roundTotal: data.round_total || 6,
@@ -269,6 +317,9 @@ export default function useTrivia() {
           case 'difficulty_changed':
             update({ difficulty: data.difficulty });
             break;
+          case 'mode_changed':
+            update({ mode: data.mode });
+            break;
           case 'score_reset':
             update({
               score: data.score || 0,
@@ -277,6 +328,8 @@ export default function useTrivia() {
               streak: data.streak || 0,
               bestStreak: data.best_streak || 0,
               accuracy: data.accuracy || 0,
+              mode: data.mode || stateRef.current.mode,
+              difficulty: data.difficulty || stateRef.current.difficulty,
               round: 1,
               roundQuestion: 0,
               roundTotal: 6,

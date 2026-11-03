@@ -358,8 +358,25 @@ def resolve_space_visual(query_text, concept_id=None, allow_fallback=False, **kw
         cid_lower = str(concept_id).lower()
         if 'fiske' in cid_lower:
             return dict(CELESTIAL_CATALOG["fiske"])
-        if any(c in cid_lower for c in ('cu', 'lasp', 'grunsfeld', 'chawla', 'jila', 'sbo', 'casa', 'boulder', 'sdc', 'uvis', 'tsis', 'burns')):
+        if any(c in cid_lower for c in ('cu', 'lasp', 'grunsfeld', 'chawla', 'jila', 'sbo', 'casa', 'boulder', 'sdc', 'uvis', 'tsis', 'burns', 'gamow')):
             return dict(CELESTIAL_CATALOG["lasp"])
+        for key in ('pillars of creation', 'black hole', 'neutron star', 'kepler', 'maven', 'jupiter', 'saturn', 'mars', 'moon', 'earth', 'andromeda'):
+            if key in cid_lower:
+                return dict(CELESTIAL_CATALOG[key])
+        if any(k in cid_lower for k in ('sun', 'solar', 'eclipse')):
+            return dict(CELESTIAL_CATALOG["moon" if 'eclipse' in cid_lower else "earth"])
+        if any(k in cid_lower for k in ('blackhole', 'singularity', 'event-horizon', 'sagittarius')):
+            return dict(CELESTIAL_CATALOG["black hole"])
+        if any(k in cid_lower for k in ('neutron', 'pulsar', 'magnetar')):
+            return dict(CELESTIAL_CATALOG["neutron star"])
+        if any(k in cid_lower for k in ('pillars', 'nebula', 'eagle', 'star-birth')):
+            return dict(CELESTIAL_CATALOG["pillars of creation"])
+        if any(k in cid_lower for k in ('exoplanet', 'transit', 'telescope', 'webb', 'hubble', 'mirror', 'trappist')):
+            return dict(CELESTIAL_CATALOG["kepler"])
+        if any(k in cid_lower for k in ('galaxy', 'milkyway', 'milky-way', 'universe', 'multiverse', 'cosmic', 'cosmology', 'cmb', 'expansion', 'redshift', 'big-bang', 'inflation', 'dark-matter', 'dark-energy', 'gravity', 'ligo', 'light-year', 'distance', 'star', 'stellar')):
+            return dict(CELESTIAL_CATALOG["milky way"])
+        if allow_fallback:
+            return dict(CELESTIAL_CATALOG["milky way"])
 
     vis = reviewed_mission_visual(query_text)
     if vis and vis.get('image_url'):

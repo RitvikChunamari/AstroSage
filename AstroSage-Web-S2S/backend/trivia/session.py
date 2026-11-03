@@ -7,15 +7,16 @@ import re
 import time
 import uuid
 import numpy as np
-from .bank import parse_answer, parse_difficulty
+from .bank import parse_answer, parse_difficulty, parse_mode
 from visuals.library import resolve_space_visual
 
 class TriviaSession:
-    def __init__(self,ws,bank,tts,recognize,executor,harvester,session,answer_seconds=10):
+    def __init__(self,ws,bank,tts,recognize,executor,harvester,session,answer_seconds=10,mode='everything'):
         self.ws,self.bank,self.tts=ws,bank,tts
         self.recognize,self.executor,self.harvester=recognize,executor,harvester
         self.session=session if re.fullmatch(r'[a-zA-Z0-9-]{8,80}',session) else str(uuid.uuid4())
         self.seconds=answer_seconds
+        self.mode=mode if mode in ('everything','solar-system','galaxy','universe') else 'everything'
         self.difficulty='all'
         self.round_size=6
         self.round_number=1
@@ -75,23 +76,23 @@ class TriviaSession:
         def get_cu_q():
             try:
                 if hasattr(self.bank, 'take_cu'):
-                    return self.bank.take_cu(self.session, difficulty=self.difficulty)
+                    return self.bank.take_cu(self.session, difficulty=self.difficulty, mode=self.mode)
                 elif hasattr(self.bank, 'take_cu_question'):
-                    return self.bank.take_cu_question(self.session, difficulty=self.difficulty)
-                return self.bank.take(self.session, difficulty=self.difficulty, cu_only=True)
+                    return self.bank.take_cu_question(self.session, difficulty=self.difficulty, mode=self.mode)
+                return self.bank.take(self.session, difficulty=self.difficulty, mode=self.mode, cu_only=True)
             except Exception as e:
                 logging.getLogger('uvicorn.error').warning('Failed to take CU question: %s', e)
                 return None
 
         def get_gen_q():
             try:
-                res = self.bank.take(self.session, difficulty=self.difficulty, exclude_cu=True, exclude_category='CU Astrophysics')
+                res = self.bank.take(self.session, difficulty=self.difficulty, mode=self.mode, exclude_cu=True, exclude_category='CU Astrophysics')
                 if not res:
-                    res = self.bank.take(self.session, difficulty=self.difficulty)
+                    res = self.bank.take(self.session, difficulty=self.difficulty, mode=self.mode)
                 return res
             except Exception:
                 try:
-                    return self.bank.take(self.session, difficulty=self.difficulty)
+                    return self.bank.take(self.session, difficulty=self.difficulty, mode=self.mode)
                 except Exception as e:
                     logging.getLogger('uvicorn.error').warning('Failed to take general question: %s', e)
                     return None
@@ -115,7 +116,7 @@ class TriviaSession:
 
         if not q and allow_recycle:
             try:
-                self.bank.reset_seen(self.session,difficulty=self.difficulty if self.difficulty!='all' else None)
+                self.bank.reset_seen(self.session,difficulty=self.difficulty if self.difficulty!='all' else None, mode=self.mode if self.mode!='everything' else None)
             except Exception:
                 pass
             if self.round_question == self.cu_slot:
@@ -125,13 +126,13 @@ class TriviaSession:
 
         if not q:
             try:
-                q = self.bank.take(self.session,difficulty='all')
+                q = self.bank.take(self.session,difficulty='all',mode=self.mode)
             except Exception:
                 q = None
 
         if not q:
             self.phase='empty'
-            await self.send('empty',message='You’ve explored all available questions in this level. Try fresh questions again, change difficulty, or visit Interactive AI.')
+            await self.send('empty',message='You’ve explored all available questions in this mode & level. Try fresh questions again, change mode or difficulty, or visit Interactive AI.')
             return
 
         self.question=q; self.phase='reading'; self.audio_sent=False
@@ -148,12 +149,12 @@ class TriviaSession:
             public['visual'] = visual
             q['visual'] = visual
 
-        await self.send('question',question=public,difficulty=self.difficulty,
+        await self.send('question',question=public,difficulty=self.difficulty,mode=self.mode,
                         round=self.round_number,round_question=self.round_question,
                         round_total=self.round_size,round_correct=self.round_correct,
                         round_points=self.round_points,**self.bank.stats(self.session))
         self.task=asyncio.create_task(self.narrate(self.question_text(),'question'))
-        if len(self.bank.available(self.session,difficulty=self.difficulty))<12: self.bank.replenish(self.harvester.items)
+        if len(self.bank.available(self.session,difficulty=self.difficulty,mode=self.mode))<12: self.bank.replenish(self.harvester.items)
 
     def question_text(self):
         return self.question['question']
@@ -185,7 +186,7 @@ class TriviaSession:
         cleaned_stats={k:v for k,v in stats.items() if k not in ('round_points','question_points')}
         await self.send('result',question_id=q['id'],selected=index,correct=correct,
                         correct_index=q['correct_index'],explanation=q['explanation'],
-                        difficulty=self.difficulty,round=self.round_number,
+                        difficulty=self.difficulty,mode=self.mode,round=self.round_number,
                         round_question=self.round_question,round_total=self.round_size,
                         round_correct=self.round_correct,round_points=self.round_points,
                         question_points=question_pts,
@@ -212,17 +213,34 @@ class TriviaSession:
                     result=await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(self.executor,self.recognize,audio,False),10)
                     await self.send('heard',text=result.text)
                     diff=parse_difficulty(result.text) if result.status=='accepted' else None
-                    if diff is not None:
+                    mode=parse_mode(result.text) if result.status=='accepted' else None
+                    if mode is not None and diff is not None:
+                        self.mode=mode
+                        self.difficulty=diff
+                        self.reset_round()
+                        await self.send('mode_selected',mode=self.mode,heard=result.text)
+                        await self.send('difficulty_selected',difficulty=self.difficulty,heard=result.text)
+                        self.phase='idle'
+                        await self.next()
+                        return
+                    elif diff is not None:
                         self.difficulty=diff
                         self.reset_round()
                         await self.send('difficulty_selected',difficulty=self.difficulty,heard=result.text)
                         self.phase='idle'
                         await self.next()
                         return
+                    elif mode is not None:
+                        self.mode=mode
+                        self.reset_round()
+                        await self.send('mode_selected',mode=self.mode,heard=result.text)
+                        await self.send('setup',session=self.session,difficulty=self.difficulty,mode=self.mode,round=self.round_number,round_question=self.round_question,round_total=self.round_size,**self.bank.stats(self.session))
+                        self.phase='setup'
+                        return
                 except asyncio.CancelledError: raise
                 except Exception: pass
                 self.phase='setup'
-                await self.send('setup_retry',message='Say “Stargazer”, “Astronomer”, “Astrophysicist”, or “All levels”, or tap a choice.')
+                await self.send('setup_retry',message='Say a mode (“Solar system”, “Galaxy”, “Universe”, “Everything”) or difficulty level, or tap a choice.')
             self.task=asyncio.create_task(run_setup_voice())
             return
 
@@ -250,7 +268,7 @@ class TriviaSession:
 
     async def run(self):
         await self.ws.accept()
-        await self.send('setup',session=self.session,difficulty=self.difficulty,round=self.round_number,round_question=self.round_question,round_total=self.round_size,**self.bank.stats(self.session))
+        await self.send('setup',session=self.session,difficulty=self.difficulty,mode=self.mode,round=self.round_number,round_question=self.round_question,round_total=self.round_size,**self.bank.stats(self.session))
         self.task=asyncio.create_task(asyncio.sleep(0))
         try:
             while True:
@@ -266,21 +284,38 @@ class TriviaSession:
                 if not isinstance(data,dict): continue
                 kind=data.get('type')
                 if kind in ('start','choose_difficulty','select_difficulty'):
+                    new_mode=data.get('mode')
+                    if not new_mode and data.get('text'):
+                        new_mode=parse_mode(data['text'])
+                    if new_mode in ('everything','solar-system','galaxy','universe'):
+                        self.mode=new_mode
+                        await self.send('mode_selected',mode=self.mode)
                     new_diff=data.get('difficulty')
                     if not new_diff and data.get('text'):
                         new_diff=parse_difficulty(data['text'])
                     if new_diff in ('all','easy','medium','hard'):
                         self.difficulty=new_diff
-                        await self.send('difficulty_selected',difficulty=self.difficulty)
+                        await self.send('difficulty_selected',difficulty=self.difficulty,mode=self.mode)
                     self.reset_round()
                     self.phase='idle'
                     await self.next()
-                elif kind=='change_difficulty':
+                elif kind in ('choose_mode','select_mode','set_mode'):
+                    new_mode=data.get('mode')
+                    if not new_mode and data.get('text'):
+                        new_mode=parse_mode(data['text'])
+                    if new_mode in ('everything','solar-system','galaxy','universe'):
+                        self.mode=new_mode
+                        await self.send('mode_selected',mode=self.mode)
+                        if data.get('fetch_next') or data.get('start'):
+                            self.reset_round()
+                            self.phase='idle'
+                            await self.next()
+                elif kind in ('change_difficulty','change_mode'):
                     await self.cancel_tasks()
                     self.phase='setup'
                     self.question=None
                     self.reset_round()
-                    await self.send('setup',session=self.session,difficulty=self.difficulty,round=self.round_number,round_question=self.round_question,round_total=self.round_size,**self.bank.stats(self.session))
+                    await self.send('setup',session=self.session,difficulty=self.difficulty,mode=self.mode,round=self.round_number,round_question=self.round_question,round_total=self.round_size,**self.bank.stats(self.session))
                     self.task=asyncio.create_task(asyncio.sleep(0))
                 elif kind=='next': await self.next()
                 elif kind=='resume': await self.next(allow_recycle=True)
@@ -296,7 +331,7 @@ class TriviaSession:
                 elif kind=='reset_score':
                     stats=self.bank.reset_score(self.session)
                     self.reset_round()
-                    await self.send('score_reset',difficulty=self.difficulty,round=self.round_number,round_question=self.round_question,round_total=self.round_size,**stats)
+                    await self.send('score_reset',difficulty=self.difficulty,mode=self.mode,round=self.round_number,round_question=self.round_question,round_total=self.round_size,**stats)
                     if self.phase in ('empty','paused'):
                         await self.next()
                 elif kind=='pause':

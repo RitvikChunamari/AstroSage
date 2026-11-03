@@ -100,6 +100,7 @@ export function saveLeaderboardEntry(entry) {
       score: entry.score || 0,
       accuracy: entry.accuracy || 0,
       difficulty: entry.difficulty || 'Astronomer',
+      mode: entry.mode || 'Everything Under the Sun',
       date: new Date().toISOString().slice(0, 10),
       isUser: true,
     };

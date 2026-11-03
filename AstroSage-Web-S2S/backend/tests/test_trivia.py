@@ -83,6 +83,62 @@ class BankTests(unittest.TestCase):
             self.assertIsNotNone(q)
             self.assertEqual(q.get('category'), 'CU Astrophysics')
 
+    def test_parse_mode(self):
+        from trivia.bank import parse_mode, parse_difficulty
+        cases = [
+            ('everything', 'everything'),
+            ('Everything under the sun', 'everything'),
+            ('Everthing under the sun', 'everything'),
+            ('everthing under sun', 'everything'),
+            ('all cosmos', 'everything'),
+            ('our solar system', 'solar-system'),
+            ('solar system', 'solar-system'),
+            ('the planets', 'solar-system'),
+            ('our galaxy', 'galaxy'),
+            ('milky way', 'galaxy'),
+            ('the galaxy', 'galaxy'),
+            ('universe and multiverse', 'universe'),
+            ('deep spacetime', 'universe'),
+            ('cosmology', 'universe'),
+            ('multiverse', 'universe'),
+            ('mode 1', 'everything'),
+            ('mode 2', 'solar-system'),
+            ('mode 3', 'galaxy'),
+            ('mode 4', 'universe'),
+            ('first mode', 'everything'),
+            ('second mode', 'solar-system'),
+            ('third mode', 'galaxy'),
+            ('fourth mode', 'universe'),
+        ]
+        for text, expected in cases:
+            self.assertEqual(parse_mode(text), expected, f"Failed for text: {text}")
+
+        # Ensure 'everything under the sun' does NOT get parsed as difficulty 'all'
+        self.assertIsNone(parse_difficulty('everything under the sun'))
+        self.assertIsNone(parse_difficulty('our solar system'))
+        self.assertEqual(parse_difficulty('all levels'), 'all')
+
+    def test_modes_question_bank_and_cu_guarantee(self):
+        from trivia.bank import question_matches_mode
+        for mode in ('everything', 'solar-system', 'galaxy', 'universe'):
+            avail = self.bank.available('fresh-user', mode=mode)
+            self.assertGreaterEqual(len(avail), 20, f"Mode {mode} should have at least 20 questions")
+            cu_avail = self.bank.available_cu('fresh-user', mode=mode)
+            self.assertGreaterEqual(len(cu_avail), 1, f"Mode {mode} must have at least 1 CU question")
+
+            # Check that take(session, mode=mode) yields mode-specific questions with ZERO repeats across 2 full rounds
+            seen_ids = set()
+            for i in range(12):
+                q = self.bank.take(f'test-no-repeat-{mode}', mode=mode, exclude_cu=True)
+                if q is None:
+                    # If exhausted, take with general fallback
+                    q = self.bank.take(f'test-no-repeat-{mode}', mode=mode)
+                self.assertIsNotNone(q, f"Mode {mode} ran out of questions unexpectedly at step {i+1}")
+                self.assertNotIn(q['id'], seen_ids, f"Duplicate question detected in mode {mode} at step {i+1}: {q['question']}")
+                seen_ids.add(q['id'])
+                self.assertTrue(question_matches_mode(q, mode), f"Question {q['id']} does not match mode {mode}")
+
+
 class FakeSocket:
     def __init__(self): self.events=[]; self.audio=[]
     async def send_json(self,d): self.events.append(d)
@@ -199,5 +255,30 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(s.round_number, 2)
         self.assertEqual(s.round_question, 1)
         await s.cancel_tasks()
+
+    async def test_all_four_modes_session_play_and_cu_guarantee(self):
+        for mode in ('everything', 'solar-system', 'galaxy', 'universe'):
+            ws = FakeSocket()
+            s = TriviaSession(ws, self.bank, FakeTTS(), lambda *args: SimpleNamespace(status='accepted', text=''), None, SimpleNamespace(items=[]), f'mode-user-{mode}', mode=mode)
+            self.assertEqual(s.mode, mode)
+            s.phase = 'idle'
+
+            categories = []
+            for q_idx in range(1, 7):
+                await s.next()
+                await s.task
+                self.assertEqual(s.round_question, q_idx)
+                categories.append(s.question['category'])
+                from trivia.bank import question_matches_mode
+                self.assertTrue(question_matches_mode(s.question, mode), f"Mode {mode} yielded mismatched question: {s.question}")
+                await s.open_answers()
+                await s.answer(index=s.question['correct_index'])
+                await s.task
+
+            # CU Boulder question must be in each mode's round
+            self.assertIn('CU Astrophysics', categories, f"Mode {mode} round must include CU Boulder question")
+            last_res = [e for e in ws.events if e['type'] == 'result'][-1]
+            self.assertTrue(last_res['round_complete'])
+            await s.cancel_tasks()
 
 if __name__=='__main__': unittest.main()
