@@ -11,13 +11,14 @@ from .bank import parse_answer, parse_difficulty, parse_mode
 from visuals.library import resolve_space_visual
 
 class TriviaSession:
-    def __init__(self,ws,bank,tts,recognize,executor,harvester,session,answer_seconds=10,mode='everything'):
+    def __init__(self,ws,bank,tts,recognize,executor,harvester,session,answer_seconds=10,mode='everything',read_questions=False):
         self.ws,self.bank,self.tts=ws,bank,tts
         self.recognize,self.executor,self.harvester=recognize,executor,harvester
         self.session=session if re.fullmatch(r'[a-zA-Z0-9-]{8,80}',session) else str(uuid.uuid4())
         self.seconds=answer_seconds
         self.mode=mode if mode in ('everything','solar-system','galaxy','universe') else 'everything'
         self.difficulty='all'
+        self.read_questions=read_questions
         self.round_size=6
         self.round_number=1
         self.round_question=0
@@ -135,7 +136,11 @@ class TriviaSession:
             await self.send('empty',message='You’ve explored all available questions in this mode & level. Try fresh questions again, change mode or difficulty, or visit Interactive AI.')
             return
 
-        self.question=q; self.phase='reading'; self.audio_sent=False
+        if not self.read_questions:
+            self.question=q; self.phase='answering'; self.audio_sent=False
+            self.deadline=time.monotonic()+self.seconds
+        else:
+            self.question=q; self.phase='reading'; self.audio_sent=False
         public={k:v for k,v in q.items() if k not in ('correct_index','explanation','evidence','source_index')}
         try:
             visual = await asyncio.wait_for(
@@ -153,13 +158,18 @@ class TriviaSession:
                         round=self.round_number,round_question=self.round_question,
                         round_total=self.round_size,round_correct=self.round_correct,
                         round_points=self.round_points,**self.bank.stats(self.session))
-        self.task=asyncio.create_task(self.narrate(self.question_text(),'question'))
+        if self.read_questions:
+            self.task=asyncio.create_task(self.narrate(self.question_text(),'question'))
+        else:
+            await self.send('answer_window',question_id=self.question['id'],seconds=self.seconds)
+            self.timer=asyncio.create_task(self.expire())
         if len(self.bank.available(self.session,difficulty=self.difficulty,mode=self.mode))<12: self.bank.replenish(self.harvester.items)
 
     def question_text(self):
         return self.question['question']
 
     async def open_answers(self,silent=False):
+        if self.phase=='answering': return
         if self.phase!='reading' or (not silent and not self.audio_sent): return
         if silent:
             await self.cancel_tasks()

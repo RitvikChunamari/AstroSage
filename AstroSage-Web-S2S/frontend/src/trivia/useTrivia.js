@@ -266,7 +266,7 @@ export default function useTrivia() {
           case 'question':
             stopAudio(); kind = 'question'; sentAll = ended = acknowledged = false;
             update({
-              phase: 'reading',
+              phase: 'answering',
               question: data.question,
               result: null,
               score: data.score,
@@ -285,7 +285,7 @@ export default function useTrivia() {
               roundComplete: false,
               heard: '',
               notice: '',
-              deadline: 0,
+              deadline: performance.now() + 10000,
             });
             setRemaining(10);
             break;

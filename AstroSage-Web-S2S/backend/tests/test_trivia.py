@@ -150,29 +150,50 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tmp=tempfile.TemporaryDirectory(); self.bank=TriviaBank(self.tmp.name); self.ws=FakeSocket()
         self.s=TriviaSession(self.ws,self.bank,FakeTTS(),lambda *args: SimpleNamespace(status='accepted',text='option two'),None,SimpleNamespace(items=[]),'visitor-test',answer_seconds=.12)
-        await self.s.next(); await self.s.task
+        await self.s.next()
+        if self.s.task: await self.s.task
     async def asyncTearDown(self):
         await self.s.cancel_tasks(); await self.bank.close(); self.tmp.cleanup()
-    async def test_timer_only_starts_after_playback(self):
-        await asyncio.sleep(.15)
-        self.assertEqual(self.s.phase,'reading'); self.assertIsNone(self.s.timer)
-        self.assertFalse(any(e['type']=='answer_window' for e in self.ws.events))
-        await self.s.open_answers(); self.assertEqual(self.s.phase,'answering')
+    async def test_timer_starts_immediately_when_question_narration_off(self):
+        self.assertEqual(self.s.phase, 'answering')
+        self.assertIsNotNone(self.s.timer)
+        self.assertTrue(any(e['type'] == 'answer_window' for e in self.ws.events))
         await self.s.timer
-        result=next(e for e in self.ws.events if e['type']=='result')
-        self.assertIsNone(result['selected']); self.assertTrue(result['explanation'])
+        result = next(e for e in self.ws.events if e['type'] == 'result')
+        self.assertIsNone(result['selected'])
+        self.assertTrue(result['explanation'])
+
+    async def test_timer_only_starts_after_playback_if_narration_enabled(self):
+        ws = FakeSocket()
+        s = TriviaSession(ws, self.bank, FakeTTS(), lambda *args: SimpleNamespace(status='accepted', text=''), None, SimpleNamespace(items=[]), 'playback-user', answer_seconds=.12, read_questions=True)
+        await s.next()
+        if s.task: await s.task
+        self.assertEqual(s.phase, 'reading')
+        self.assertIsNone(s.timer)
+        self.assertFalse(any(e['type'] == 'answer_window' for e in ws.events))
+        await s.open_answers()
+        self.assertEqual(s.phase, 'answering')
+        await s.timer
+        result = next(e for e in ws.events if e['type'] == 'result')
+        self.assertIsNone(result['selected'])
+        self.assertTrue(result['explanation'])
+        await s.cancel_tasks()
+
     async def test_correct_wrong_and_stale_answers(self):
-        await self.s.open_answers(); await self.s.answer(index=self.s.question['correct_index']); await self.s.task
+        await self.s.open_answers(); await self.s.answer(index=self.s.question['correct_index'])
+        if self.s.task: await self.s.task
         self.assertTrue(next(e for e in self.ws.events if e['type']=='result')['correct'])
         await self.s.answer(index=0)
         self.assertEqual(len([e for e in self.ws.events if e['type']=='result']),1)
-        old=self.s.question['id']; await self.s.next(); await self.s.task
+        old=self.s.question['id']; await self.s.next()
+        if self.s.task: await self.s.task
         self.assertNotEqual(old,self.s.question['id']); await self.s.open_answers()
-        await self.s.answer(index=(self.s.question['correct_index']+1)%4); await self.s.task
+        await self.s.answer(index=(self.s.question['correct_index']+1)%4)
+        if self.s.task: await self.s.task
         self.assertFalse([e for e in self.ws.events if e['type']=='result'][-1]['correct'])
     async def test_voice_and_invalid_voice(self):
         await self.s.open_answers(); await self.s.voice(None)
-        task=self.s.task; await task; await self.s.task
+        if self.s.task: await self.s.task
         self.assertEqual(next(e for e in self.ws.events if e['type']=='result')['selected'],1)
     async def test_invalid_answer_does_not_reset_timer(self):
         await self.s.open_answers(); deadline=self.s.deadline
@@ -183,19 +204,35 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(e['type']=='result' for e in self.ws.events))
     async def test_late_answer_is_timeout(self):
         await self.s.open_answers(); self.s.deadline=time.monotonic()-1
-        await self.s.answer(index=self.s.question['correct_index']); await self.s.task
+        await self.s.answer(index=self.s.question['correct_index'])
+        if self.s.task: await self.s.task
         self.assertIsNone(next(e for e in self.ws.events if e['type']=='result')['selected'])
     async def test_set_difficulty_and_score_reset_events(self):
         self.assertEqual(self.s.difficulty,'all')
         self.s.phase='idle'
         self.s.difficulty='hard'
-        await self.s.next(); await self.s.task
+        await self.s.next()
+        if self.s.task: await self.s.task
         self.assertEqual(self.s.question['difficulty'],'hard')
-        await self.s.open_answers(); await self.s.answer(index=self.s.question['correct_index']); await self.s.task
+        await self.s.open_answers(); await self.s.answer(index=self.s.question['correct_index'])
+        if self.s.task: await self.s.task
         stats=self.bank.stats(self.s.session)
         self.assertEqual(stats['total'],1); self.assertEqual(stats['score'],1); self.assertGreater(stats['points'],0)
         reset=self.bank.reset_score(self.s.session)
         self.assertEqual(reset['total'],0); self.assertEqual(reset['points'],0)
+
+    async def test_question_not_read_aloud_in_trivia(self):
+        ws = FakeSocket()
+        s = TriviaSession(ws, self.bank, FakeTTS(), lambda *args: SimpleNamespace(status='accepted', text=''), None, SimpleNamespace(items=[]), 'silent-question-test', answer_seconds=.12)
+        await s.next()
+        # Verify no audio was generated or sent for reading out the question
+        self.assertEqual(len(ws.audio), 0)
+        self.assertFalse(s.audio_sent)
+        # Phase should directly be answering
+        self.assertEqual(s.phase, 'answering')
+        # answer_window event should be sent immediately
+        self.assertTrue(any(e['type'] == 'answer_window' for e in ws.events))
+        await s.cancel_tasks()
 
     async def test_question_does_not_read_choices_and_no_explanation_audio(self):
         # Question text should ONLY be the question, no choices appended
@@ -213,10 +250,10 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         s=TriviaSession(ws,self.bank,FakeTTS(),lambda *args: SimpleNamespace(status='accepted',text='astrophysicist'),None,SimpleNamespace(items=[]),'visitor-setup',answer_seconds=.12)
         self.assertEqual(s.phase,'setup')
         await s.voice(None)
-        task=s.task; await task; await s.task
+        if s.task: await s.task
         self.assertEqual(s.difficulty,'hard')
         self.assertEqual(s.question['difficulty'],'hard')
-        self.assertEqual(s.phase,'reading')
+        self.assertEqual(s.phase,'answering')
         self.assertTrue(any(e['type']=='difficulty_selected' for e in ws.events))
         await s.cancel_tasks()
 
@@ -229,7 +266,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         categories_in_round = []
         for q_idx in range(1, 7):
             await s.next()
-            await s.task
+            if s.task: await s.task
             self.assertEqual(s.round_number, 1)
             self.assertEqual(s.round_question, q_idx)
             self.assertEqual(s.round_size, 6)
@@ -251,7 +288,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         # Advancing to question 7 starts Round 2
         s.phase = 'result'
         await s.next()
-        await s.task
+        if s.task: await s.task
         self.assertEqual(s.round_number, 2)
         self.assertEqual(s.round_question, 1)
         await s.cancel_tasks()
@@ -266,14 +303,14 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             categories = []
             for q_idx in range(1, 7):
                 await s.next()
-                await s.task
+                if s.task: await s.task
                 self.assertEqual(s.round_question, q_idx)
                 categories.append(s.question['category'])
                 from trivia.bank import question_matches_mode
                 self.assertTrue(question_matches_mode(s.question, mode), f"Mode {mode} yielded mismatched question: {s.question}")
                 await s.open_answers()
                 await s.answer(index=s.question['correct_index'])
-                await s.task
+                if s.task: await s.task
 
             # CU Boulder question must be in each mode's round
             self.assertIn('CU Astrophysics', categories, f"Mode {mode} round must include CU Boulder question")

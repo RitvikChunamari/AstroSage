@@ -241,7 +241,7 @@ export default function TriviaView({ onNavigate }) {
   const isUrgent = phase === 'answering' && game.remaining <= 3;
 
   const status = {
-    reading: 'Listen to question narration. Your 10 seconds start right after.',
+    reading: 'Reviewing question. 10 seconds start now.',
     answering: game.mic ? 'Say an option (1–4) or tap your answer.' : 'Tap an answer or press keys [1]–[4].',
     recognizing: 'Checking your voice answer…',
     feedback: game.roundComplete ? 'Round complete!' : `Next question in ${advance} seconds`,
