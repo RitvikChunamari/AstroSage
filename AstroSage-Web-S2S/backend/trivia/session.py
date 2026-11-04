@@ -303,7 +303,7 @@ class TriviaSession:
                     new_diff=data.get('difficulty')
                     if not new_diff and data.get('text'):
                         new_diff=parse_difficulty(data['text'])
-                    if new_diff in ('all','easy','medium','hard'):
+                    if new_diff in ('all','easy','medium','hard','expert'):
                         self.difficulty=new_diff
                         await self.send('difficulty_selected',difficulty=self.difficulty,mode=self.mode)
                     self.reset_round()
@@ -331,7 +331,7 @@ class TriviaSession:
                 elif kind=='resume': await self.next(allow_recycle=True)
                 elif kind=='set_difficulty':
                     new_diff=data.get('difficulty','all')
-                    if new_diff in ('all','easy','medium','hard'):
+                    if new_diff in ('all','easy','medium','hard','expert'):
                         self.difficulty=new_diff
                         await self.send('difficulty_changed',difficulty=self.difficulty)
                         if data.get('fetch_next') or self.phase in ('idle','empty'):

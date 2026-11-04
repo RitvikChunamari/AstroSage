@@ -155,10 +155,10 @@ async def websocket_endpoint(websocket: WebSocket):
     async def process_audio_task(audio_data: np.ndarray, manual=False):
         try:
             result = await asyncio.get_running_loop().run_in_executor(stt_executor, recognize_audio, audio_data, manual)
-            if result.status != 'accepted':
-                await websocket.send_json({'type': 'speech_review' if result.status == 'review' else 'speech_rejected', 'text': result.text})
+            if not result.text or not result.text.strip():
+                await websocket.send_json({'type': 'speech_rejected', 'text': ''})
                 return
-            text = result.text
+            text = result.text.strip()
             await websocket.send_json({"type": "transcript", "role": "user", "text": text})
             await execute_query_flow(text)
         except asyncio.CancelledError:

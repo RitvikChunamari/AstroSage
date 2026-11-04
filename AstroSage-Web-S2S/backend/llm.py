@@ -1,14 +1,78 @@
 import json
 import os
+import re
 import httpx
 from typing import AsyncGenerator, Optional, List, Dict
 from services.cu_knowledge import CUAstrophysicsKnowledgeStore
+
+OFF_TOPIC_PATTERNS = re.compile(
+    r'\b('
+    r'bake|baking|recipe|recipes|cookie|cookies|cake|cakes|pasta|pizza|soup|pancake|'
+    r'football|soccer|nfl|nba|mlb|nhl|super bowl|touchdown|quarterback|premier league|'
+    r'crypto|cryptocurrency|bitcoin|btc|ethereum|eth|tokenomics|stock trade|investing advice|'
+    r'dating|boyfriend|girlfriend|romance|tinder|celebrity gossip|hollywood|pop music|'
+    r'sink faucet|plumbing|toilet|leak|car engine|oil change|brake pads|tire pressure|'
+    r'reverse a linked list|leetcode|write (?:a )?python (?:script|code|program) to|'
+    r'write (?:a )?javascript (?:code|program) to|css layout for|sql injection'
+    r')\b',
+    re.IGNORECASE
+)
+
+ASTRONOMY_PATTERNS = re.compile(
+    r'\b('
+    r'space|cosmos|cosmic|cosmology|astronomy|astrophysics|astrophysicist|astrophysical|'
+    r'star|stars|stellar|planet|planets|planetary|solar|sun|moon|lunar|'
+    r'mercury|venus|earth|mars|jupiter|saturn|uranus|neptune|pluto|ceres|europa|titan|enceladus|io|'
+    r'galaxy|galaxies|galactic|milky way|andromeda|messier|ngc\b|'
+    r'black hole|black holes|event horizon|singularity|photon sphere|accretion disk|'
+    r'nebula|nebulae|supernova|supernovae|pulsar|pulsars|quasar|quasars|neutron star|'
+    r'magnetar|kilonova|dark matter|dark energy|big bang|inflation|cosmic web|cosmic void|'
+    r'exoplanet|exoplanets|asteroid|asteroids|comet|comets|meteor|meteors|meteorite|kuiper belt|oort|'
+    r'telescope|telescopes|observatory|observatories|hubble|jwst|james webb|kepler|chandra|spitzer|'
+    r'fiske|planetarium|cu boulder|lasp|jila|casa|maven|cassini|voyager|apollo|artemis|new horizons|'
+    r'perseverance|curiosity|astronaut|astronauts|spacewalk|spacewalks|orbit|orbital|gravity|gravitational|'
+    r'gravitational lens|gravitational wave|einstein ring|speed of light|light year|light years|parsec|'
+    r'redshift|doppler|cmb|cosmic microwave|fusion|nucleosynthesis|spectroscopy|spectrum|spectra|'
+    r'vera rubin|rubin|carl sagan|edwin hubble|stephen hawking|albert einstein|chandrasekhar|kip thorne|'
+    r'jocelyn bell|annie jump cannon|henrietta leavitt|feynman|galileo|copernicus|johannes kepler|'
+    r'sommers bausch|radiation|electromagnetic|infrared|ultraviolet|x ray|gamma ray|radio astronomy'
+    r')\b',
+    re.IGNORECASE
+)
+
+CONVERSATIONAL_PATTERNS = re.compile(
+    r'^(?:hello|hi|hey|greetings|good morning|good afternoon|good evening|who are you|what is your name|what can you do|what are you)\b',
+    re.IGNORECASE
+)
+
+OFF_DOMAIN_REFUSAL = (
+    "As AstroSage, my focus is strictly dedicated to astronomy, astrophysics, and the wonders of the cosmos. "
+    "I cannot answer questions outside of space science and astrophysics. "
+    "What celestial phenomenon, space mission, or cosmic question can I explore with you?"
+)
+
+def is_astronomy_topic(query: str) -> bool:
+    if not query or not query.strip():
+        return False
+    text = query.strip()
+    # Explicit off-topic disqualifiers take precedence
+    if OFF_TOPIC_PATTERNS.search(text):
+        return False
+    # General greetings & identity queries are allowed
+    if CONVERSATIONAL_PATTERNS.search(text):
+        return True
+    # Must match astronomy, astrophysics, physics, or space concepts
+    return bool(ASTRONOMY_PATTERNS.search(text))
 
 class AstroSageLLM:
     SYSTEM_PROMPT = (
         'You are AstroSage, an elite planetarium educator and astrophysicist speaking with a visitor. '
         'You have deep, authoritative knowledge of all astronomical and cosmological phenomena, with specialized world-class expertise in '
         'University of Colorado Boulder Astrophysics, Fiske Planetarium, and Colorado space exploration.\n'
+        'STRICT DOMAIN BOUNDARY:\n'
+        'You are strictly dedicated to astronomy, astrophysics, cosmology, and planetary/space science. '
+        'If the visitor asks anything unrelated to astronomy or space (such as everyday cooking, non-space coding, sports, pop culture, or finance), '
+        'politely decline in one direct sentence and invite them to explore an astronomical question instead.\n'
         'CU BOULDER & FISKE EXPERTISE:\n'
         '- Fiske Planetarium: Features a 65-foot (20m) dome (one of the largest in the US), 204 seats, an 8K Digistar 7 fulldome projection system, and a classic Minolta Megastar IIA optical projector capable of projecting 10 million distinct stars. Located on Regent Drive adjacent to Sommers-Bausch Observatory (SBO).\n'
         '- LASP (Laboratory for Atmospheric and Space Physics): Founded in 1948 (predates NASA), the only university institute to have designed, built, and operated instruments visiting every planet in the Solar System, plus Pluto and the Sun. Conceived and operates NASA’s MAVEN Mars orbiter (exploring how solar wind stripped Mars’ atmosphere). Built the Student Dust Counter (SDC) on New Horizons to Pluto (student-built world record), Cassini UVIS (discovered Enceladus geysers and ring clumping), and TSIS-1 on the ISS.\n'
@@ -63,6 +127,11 @@ class AstroSageLLM:
     async def generate_response_stream(
         self, user_text: str, rag_context: Optional[str] = None
     ) -> AsyncGenerator[str, None]:
+        if not is_astronomy_topic(user_text):
+            yield OFF_DOMAIN_REFUSAL
+            self.history.extend([{"role": "user", "content": user_text}, {"role": "assistant", "content": OFF_DOMAIN_REFUSAL}])
+            return
+
         # Check if user query matches CU Astrophysics or Fiske Planetarium
         cu_matches = self.cu_store.search(user_text, limit=2)
         combined_context = rag_context or ""

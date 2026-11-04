@@ -42,6 +42,7 @@ const DIFFICULTIES = [
   { id: 'easy', label: 'Stargazer', desc: 'Easy' },
   { id: 'medium', label: 'Astronomer', desc: 'Medium' },
   { id: 'hard', label: 'Astrophysicist', desc: 'Hard' },
+  { id: 'expert', label: 'Cosmic Scholar', desc: 'Expert' },
   { id: 'all', label: 'All Levels', desc: 'Curated mix' },
 ];
 
@@ -66,6 +67,13 @@ const DIFFICULTY_OPTIONS = [
     stars: '★★★',
     title: 'Astrophysicist',
     pointsLabel: '250 pts',
+  },
+  {
+    id: 'expert',
+    levelName: 'Expert',
+    stars: '★★★★',
+    title: 'Cosmic Scholar',
+    pointsLabel: '400 pts',
   },
   {
     id: 'all',
@@ -723,7 +731,7 @@ export default function TriviaView({ onNavigate }) {
                   </span>
                 )}
                 <span className={`diff-badge diff-${q.difficulty || 'medium'}`}>
-                  {q.difficulty === 'easy' ? '★ Stargazer' : q.difficulty === 'hard' ? '★★★ Astrophysicist' : '★★ Astronomer'}
+                  {q.difficulty === 'easy' ? '★ Stargazer' : q.difficulty === 'hard' ? '★★★ Astrophysicist' : q.difficulty === 'expert' ? '★★★★ Cosmic Scholar' : '★★ Astronomer'}
                 </span>
               </div>
             </div>
@@ -776,37 +784,52 @@ export default function TriviaView({ onNavigate }) {
             </div>
           </div>
 
-          <h2 className="trivia-question question-enter-anim" key={q.id} ref={heading} tabIndex={-1}>{q.question}</h2>
-
-          <div className="trivia-timing">
-            <p role="status">
-              {phase === 'reading' && (
-                <span className="sound-wave" aria-hidden="true">
-                  <span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" />
-                </span>
-              )}
-              {phase === 'answering' && game.mic && (
-                <span className="sound-wave sound-listening" aria-hidden="true">
-                  <span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" />
-                </span>
-              )}
-              {status}
-            </p>
-            {!result && (
-              <span className={`trivia-seconds ${isUrgent ? 'urgent' : ''}`} aria-label={`${game.remaining} seconds remaining`}>
-                {game.remaining}<small>sec</small>
-              </span>
+          <div className="active-question-container" key={q.id}>
+            {(q.visual?.image_url || q.visual_url) && (
+              <div className="trivia-question-visual" aria-hidden="true">
+                <img
+                  src={q.visual?.image_url || q.visual_url}
+                  alt={q.visual?.title || 'Celestial observation'}
+                  className="trivia-visual-preview"
+                  loading="eager"
+                />
+                {q.visual?.caption && (
+                  <span className="trivia-visual-caption">{q.visual.caption}</span>
+                )}
+              </div>
             )}
-          </div>
 
-          <div className="trivia-time-track" aria-hidden="true">
-            <span
-              className={isUrgent ? 'urgent' : ''}
-              style={{ width: `${result ? 0 : (game.remaining / 10) * 100}%` }}
-            />
-          </div>
+            <h2 className="trivia-question question-enter-anim" ref={heading} tabIndex={-1}>{q.question}</h2>
 
-          <div className="trivia-options" key={q.id} role="group" aria-label="Answer choices">
+            <div className="trivia-timing">
+              <p role="status">
+                {phase === 'reading' && (
+                  <span className="sound-wave" aria-hidden="true">
+                    <span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" />
+                  </span>
+                )}
+                {phase === 'answering' && game.mic && (
+                  <span className="sound-wave sound-listening" aria-hidden="true">
+                    <span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" />
+                  </span>
+                )}
+                {status}
+              </p>
+              {!result && (
+                <span className={`trivia-seconds ${isUrgent ? 'urgent' : ''}`} aria-label={`${game.remaining} seconds remaining`}>
+                  {game.remaining}<small>sec</small>
+                </span>
+              )}
+            </div>
+
+            <div className="trivia-time-track" aria-hidden="true">
+              <span
+                className={isUrgent ? 'urgent' : ''}
+                style={{ width: `${result ? 0 : (game.remaining / 10) * 100}%` }}
+              />
+            </div>
+
+            <div className="trivia-options" role="group" aria-label="Answer choices">
             {q.options.map((option, index) => {
               const isSelected = result && result.selected === index;
               const isCorrect = result?.correct_index === index;
@@ -863,6 +886,7 @@ export default function TriviaView({ onNavigate }) {
               )}
             </section>
           )}
+          </div>
 
           {game.heard && <p className="trivia-heard">Heard: “{game.heard}”</p>}
           {game.notice && <p className="trivia-notice" role="status">{game.notice}</p>}

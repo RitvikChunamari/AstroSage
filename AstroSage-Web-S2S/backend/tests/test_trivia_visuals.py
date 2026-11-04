@@ -51,7 +51,8 @@ class TriviaVisualResolutionTests(unittest.TestCase):
 
     def test_all_seed_trivia_questions_resolve_closely_related_visuals(self):
         resolved_count = 0
-        for cid, cat, diff, prompt, choices, answer, exp in ROWS:
+        for row in ROWS:
+            cid, cat, diff, prompt, choices, answer, exp = row[:7]
             vis = resolve_space_visual(prompt, cid, allow_fallback=True)
             self.assertIsNotNone(vis, f"Failed to resolve visual for {cid}")
             url = vis.get('image_url')

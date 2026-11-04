@@ -90,14 +90,36 @@ AstroSage is an offline-capable, standalone planetarium and astronomy experience
   - All heavy model blobs (>100MB) are excluded via `.gitignore` and retrieved automatically on initial run.
 
 ## Verification Commands
-- **Live WebSocket End-to-End Test**:
-  `cd AstroSage-Web-S2S/backend && ./venv/bin/python3 -c "import asyncio, websockets..."` (Verifies trivia question generation after difficulty selection and Interactive AI speech interruption).
+- **Full Backend Test Discovery Suite (74 tests)**:
+  `cd AstroSage-Web-S2S/backend && ./venv/bin/python3 -m unittest discover -s tests -p "test_*.py"` (74 passing tests with 0 failures/errors).
+- **Domain Guardrails & Visual Accuracy Tests**:
+  `cd AstroSage-Web-S2S/backend && ./venv/bin/python3 -m unittest tests/test_domain_and_visual_fixes.py tests/test_visual_relevance.py` (Passing tests).
 - **CU Knowledge Unit Tests**:
   `cd AstroSage-Web-S2S/backend && PYTHONPATH=. ./venv/bin/python3 -m unittest tests.test_cu_knowledge` (4 passing tests).
 - **Professional Kokoro TTS Unit Tests**:
   `cd AstroSage-Web-S2S/backend && PYTHONPATH=. ./venv/bin/python3 -m unittest tests.test_professional_tts` (4 passing tests).
 - **Visual Relevance & Trivia Unit Tests**:
-  `cd AstroSage-Web-S2S/backend && PYTHONPATH=. ./venv/bin/python3 -m unittest tests/test_visual_relevance.py tests/test_trivia.py` (31 passing tests).
+  `cd AstroSage-Web-S2S/backend && PYTHONPATH=. ./venv/bin/python3 -m unittest tests/test_visual_relevance.py tests/test_trivia.py tests/test_trivia_visuals.py` (35 passing tests).
+
+## Calibrated Difficulty Tiers & Domain Integrity Update (November 2026)
+- **Interactive AI Speech Detection Fix**:
+  - Implemented 4-frame hangover smoothing in `foreground.js` to prevent momentary unvoiced consonant drops from resetting speech detection mid-sentence.
+  - Increased `PRE_SPEECH_FRAMES` from 12 (768ms) to 32 (2.04s) and audio silence cutoff from 1.2s to 2.0s with `autoGainControl: true` in `InteractiveAI.jsx`.
+- **Strict Astrophysics Domain Boundaries (`llm.py`)**:
+  - Embedded `is_astronomy_topic()` pre-validator with comprehensive astrophysics keywords and negative rejection patterns.
+  - Automatic polite refusal for out-of-domain queries (cooking, finance, personal advice, etc.) directing users back to the cosmos.
+- **Pioneering Astronomers Visual Relevance (`visuals/relevance.py` & `visuals/library.py`)**:
+  - Enforced strict negative filters rejecting coins, quarters, banknotes, stamps, medals, and currency across Wikimedia queries.
+  - Pre-mapped pioneering astronomers (Dr. Vera Rubin measuring galaxy spectra at Carnegie Institution, Carl Sagan, Edwin Hubble, Subrahmanyan Chandrasekhar, Jocelyn Bell Burnell) ensuring laboratory portraits over numismatic or commercial tokens.
+- **Trivia Clean Card Unmounting & Visual Questions**:
+  - Wrapped question presentation in `<div className="active-question-container" key={q.id}>` to force complete React unmount and mount, eliminating any question overlap or blank screen glitches.
+  - Added visual question cards in Stargazer (Easy) mode for younger explorers (5+), featuring high-resolution space photography with targeted observational prompts.
+- **Calibrated Difficulty Tiers**:
+  - Stargazer (Easy, 100 pts) calibrated for young learners (5+) with visual questions.
+  - Astronomer (Medium, 150 pts) calibrated for teens (13+).
+  - Astrophysicist (Hard, 250 pts) calibrated for advanced students (17+).
+  - Cosmic Scholar (Expert, 400 pts) calibrated for astrophysics undergrad/grad/PhD students.
+  - Age numbers remain strictly backend calibrations and are never displayed on the UI.
 
 ## UI/UX Deslopping & Emil Kowalski Design Engineering
 - **Radical Deslopping Pass**:

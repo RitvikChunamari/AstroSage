@@ -9,6 +9,11 @@ from urllib.parse import urlparse
 
 # Only equivalences: moons, phenomena and instruments stay distinct.
 GROUPS = [
+ ('vera rubin', ('vera rubin', 'dr vera rubin', 'vera c rubin', 'rubin observatory')),
+ ('carl sagan', ('carl sagan', 'sagan')),
+ ('edwin hubble', ('edwin hubble', 'edwin powell hubble')),
+ ('subrahmanyan chandrasekhar', ('chandrasekhar', 'subrahmanyan chandrasekhar')),
+ ('jocelyn bell', ('jocelyn bell', 'jocelyn bell burnell')),
  ('chandrayaan 1', ('chandrayaan 1', 'chandrayaan1')),
  ('chandrayaan 2', ('chandrayaan 2', 'chandrayaan2')),
  ('chandrayaan 3', ('chandrayaan 3', 'chandrayaan3')),
@@ -93,15 +98,16 @@ REJECT_TERRESTRIAL = re.compile(
     r'\b('
     r'pennsylvania|\bpa\b|celebration|festival|parade|costume|carnival|fair|'
     r'town|borough|city|downtown|street|hotel|school|classroom|students|kids|children|'
-    r'portrait|headshot|press conference|briefing|ceremony|ribbon cutting|luncheon|'
+    r'press conference|briefing|ceremony|ribbon cutting|luncheon|'
     r'speaks at|speaks to|speaks with|award|visits|tour|audience|stage|podium|panel|keynote|'
     r'administrator|headquarters|\bhq\b|building|facility|lobby|conference room|auditorium|hallway|'
     r'gathering|dinner|banquet|gala|reception|interns?|staff|employees|personnel|group photo|team photo|'
-    r'cake|cookie|t shirt|stamp|coin|plaque|trophy|'
+    r'cake|cookie|t shirt|stamp|stamps|postage|coin|coins|quarter|quarterscoin|penny|numismatic|numismatics|banknote|currency|'
+    r'plaque|trophy|commemorative|medal|medals|patch|emblem|badge|merchandise|book cover|'
     r'prize|demonstration event|demonstration|contest|competition|exhibition|expo|symposium|forum|meeting|workshop|convention|'
     r'antenna|dish|ground station|deep space network|'
-    r'vial|test tube|sample tube|lab bench|cleanroom|glovebox|microscope slide|petri dish|'
-    r'laboratory|\blab\b|examines?|inspects?|sample delivered to earth|curation facility|'
+    r'vial|test tube|sample tube|cleanroom|glovebox|microscope slide|petri dish|'
+    r'sample delivered to earth|curation facility|'
     r'neutral buoyancy|swimming pool|training pool|underwater training|simulator|training session|training facility|'
     r'scale model|mockup|lego|toy|'
     r'mercury redstone|project mercury|mercury atlas|mercury capsule'

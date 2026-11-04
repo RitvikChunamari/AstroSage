@@ -207,6 +207,19 @@ ROWS = [
   ('magellanic-clouds-satellites', 'Galaxies', 'easy', 'What are the Large and Small Magellanic Clouds visible from Earth’s Southern Hemisphere?', ['Dwarf satellite galaxies orbiting the Milky Way', 'Clouds of water vapor in Earth’s atmosphere', 'Two nebulae inside our Solar System', 'Comets in the Oort Cloud'], 0, 'The Large and Small Magellanic Clouds are irregular dwarf galaxies gravitationally orbiting our Milky Way, located roughly 160,000 and 200,000 light-years away.'),
   ('sommers-bausch-telescopes-campus', 'CU Astrophysics', 'easy', 'What kind of research telescopes can CU Boulder students operate atop the Sommers-Bausch Observatory on campus?', ['Optical and infrared research telescopes', 'Radio antennas for submarines', 'Underwater acoustic sonar', 'Particle accelerators'], 0, 'Sommers-Bausch Observatory on the CU Boulder campus houses 18-inch and 24-inch reflecting telescopes used for undergraduate training and astrophysics observations.'),
   ('casa-fiske-astronomy-outreach', 'CU Astrophysics', 'easy', 'What role does the Center for Astrophysics and Space Astronomy (CASA) at CU Boulder play?', ['Conducting cutting-edge research in galaxies, stars, and space instrumentation', 'Designing rocket fuel exclusively', 'Managing weather stations on highways', 'Operating deep-sea submersibles'], 0, 'CASA at CU Boulder brings together astrophysicists, engineers, and students to build space instruments like Hubble’s COS and research stellar evolution and cosmic structures.'),
+ ('easy-vis-saturn', 'Solar system', 'easy', 'Look at this planet! What makes Saturn famous across our Solar System?', ['Its giant beautiful rings', 'Its bright green grass', 'Its chocolate oceans', 'Its purple clouds'], 0, 'Saturn is surrounded by thousands of thin, bright rings made of sparkling ice and rock.', 'https://images-assets.nasa.gov/image/PIA08329/PIA08329~medium.jpg'),
+ ('easy-vis-moon', 'Our Moon', 'easy', 'Look at this picture! What is this rocky world that orbits Earth and lights up our night sky?', ['The Moon', 'The Sun', 'Mars', 'A shooting star'], 0, 'This is our Moon! It has no air or wind, and its surface is covered in dark plains and craters.', 'https://images-assets.nasa.gov/image/PIA12235/PIA12235~medium.jpg'),
+ ('easy-vis-sun', 'Our Sun', 'easy', 'Look at this glowing giant! What is the bright star at the very center of our Solar System?', ['The Sun', 'Earth', 'The Moon', 'Jupiter'], 0, 'The Sun is a star: a hot sphere of plasma powered by nuclear fusion that gives Earth warmth and light.', 'https://images-assets.nasa.gov/image/ARC-1972-AS17-148-22727/ARC-1972-AS17-148-22727~medium.jpg'),
+ ('easy-vis-mars', 'Solar system', 'easy', 'Look at this rusty world! Which neighbor planet is known as the "Red Planet"?', ['Mars', 'Venus', 'Neptune', 'Earth'], 0, 'Mars is called the Red Planet because its surface contains iron minerals that have rusted like old metal.', 'https://images-assets.nasa.gov/image/PIA00407/PIA00407~medium.jpg'),
+ ('easy-vis-earth', 'Our Earth', 'easy', 'Look at this blue and white world from space! What planet is our home?', ['Earth', 'Mars', 'Venus', 'Saturn'], 0, 'This is planet Earth, the Blue Marble! The blue areas are oceans of liquid water and white swirls are clouds.', 'https://images-assets.nasa.gov/image/ARC-1972-AS17-148-22727/ARC-1972-AS17-148-22727~medium.jpg'),
+ ('easy-vis-jupiter', 'Solar system', 'easy', 'Look at this giant planet with colored storm stripes! Which is the largest planet in our Solar System?', ['Jupiter', 'Mercury', 'Mars', 'Earth'], 0, 'Jupiter is the largest planet in our Solar System, with a giant spinning red storm bigger than Earth!', 'https://images-assets.nasa.gov/image/PIA02873/PIA02873~small.jpg'),
+ ('expert-friedmann-accel', 'Cosmology', 'expert', 'In relativistic cosmology, what condition on the equation-of-state parameter w yields accelerating cosmic expansion (ä > 0)?', ['w < -1/3', 'w > 0', 'w = 1/3', 'w > 1'], 0, 'From the Friedmann acceleration equation ä/a = -4πG/3 (ρ + 3p/c²), acceleration requires ρ + 3p/c² < 0, which corresponds to w = p/(ρc²) < -1/3.'),
+ ('expert-jeans-instability', 'Astrophysics', 'expert', 'In star formation, what physical threshold must a molecular cloud core exceed for self-gravity to overcome thermal gas pressure?', ['The Jeans mass', 'The Chandrasekhar limit', 'The Eddington luminosity', 'The Tolman-Oppenheimer limit'], 0, 'The Jeans mass M_J ∝ T^(3/2) ρ^(-1/2) defines the mass threshold above which gravitational forces exceed internal thermal kinetic pressure, initiating runaway gravitational collapse.'),
+ ('expert-hawking-temp', 'Black holes', 'expert', 'How does the Hawking radiation temperature T_H of a Schwarzschild black hole scale with its mass M?', ['Inversely proportional to mass (T_H ∝ 1/M)', 'Directly proportional to mass (T_H ∝ M)', 'Proportional to mass squared (T_H ∝ M²)', 'Independent of mass'], 0, 'Hawking radiation temperature is given by T_H = ℏc³ / (8π G M k_B). As a black hole loses mass, its temperature and radiative emission rate increase.'),
+ ('expert-bao-sound-horizon', 'Cosmology', 'expert', 'What physical scale acts as the standard ruler for Baryon Acoustic Oscillations (BAO) measured in galaxy surveys?', ['The sound horizon at the drag epoch (~147 Mpc)', 'The Hubble radius at z = 1', 'The Schwarzschild radius of galactic cores', 'The Jeans length of dark matter halos'], 0, 'The acoustic horizon at the drag epoch (where baryons decoupled from the photon-baryon plasma at z ~ 1060) provides a calibrated comoving standard ruler of approximately 147 Mpc.'),
+ ('expert-tov-limit', 'Stars', 'expert', 'What fundamental limit governs the maximum stable mass of a non-rotating cold neutron star before general relativistic collapse into a black hole?', ['The Tolman-Oppenheimer-Volkoff (TOV) limit', 'The Eddington limit', 'The Roche limit', 'The Schönberg-Chandrasekhar limit'], 0, 'The TOV limit, typically computed between 2.0 and 2.3 solar masses for realistic nuclear equations of state, represents the upper boundary for neutron degeneracy pressure in general relativity.'),
+ ('expert-21cm-hyperfine', 'Astrophysics', 'expert', 'The cosmological 21-centimeter line observed from neutral atomic hydrogen arises from which quantum mechanical transition?', ['The hyperfine spin-flip ground state transition', 'Lyman-alpha dipole emission', 'Rotational CO molecular excitation', 'Fine-structure spin-orbit coupling'], 0, 'The 21-cm (1420.4 MHz) line arises from the forbidden magnetic dipole transition between the parallel and antiparallel proton-electron spins in the ground 1s state of neutral hydrogen.'),
+ ('expert-frame-dragging-lense-thirring', 'Astrophysics', 'expert', 'What general relativistic effect describes the dragging of spacetime coordinate frames around a rotating Kerr black hole or spinning mass?', ['The Lense-Thirring effect', 'The Shapiro time delay', 'The Sachs-Wolfe effect', 'The Sunyaev-Zeldovich effect'], 0, 'The Lense-Thirring effect (frame-dragging) arises from the off-diagonal metric components g_{tφ} in Kerr spacetime, causing orbital planes to precess in the direction of the central spin.'),
 ]
 
 def get_mode_for_question(category: str, concept_id: str) -> str:
@@ -245,10 +258,12 @@ def get_modes_for_question(category: str, concept_id: str) -> List[str]:
 
 def questions() -> List[Dict[str, Any]]:
     qs = []
-    for c, cat, diff, q, o, a, e in ROWS:
+    for row in ROWS:
+        c, cat, diff, q, o, a, e = row[:7]
+        visual_url = row[7] if len(row) > 7 else None
         canonical_mode = get_mode_for_question(cat, c)
         all_modes = get_modes_for_question(cat, c)
-        qs.append(dict(
+        entry = dict(
             concept=c,
             category=cat,
             difficulty=diff,
@@ -262,5 +277,14 @@ def questions() -> List[Dict[str, Any]]:
             source_url='https://science.nasa.gov/universe/',
             source_date='',
             origin='curated'
-        ))
+        )
+        if visual_url:
+            entry['visual_url'] = visual_url
+            entry['visual'] = {
+                'id': f'vis_{c}',
+                'image_url': visual_url,
+                'title': q,
+                'caption': e[:150]
+            }
+        qs.append(entry)
     return qs

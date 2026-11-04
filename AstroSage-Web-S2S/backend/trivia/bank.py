@@ -26,7 +26,7 @@ def clean(text):
 def validate(q):
     if not isinstance(q, dict): return False
     if not all(isinstance(q.get(k), str) and q[k].strip() for k in ('question','explanation','concept','category')): return False
-    if q.get('difficulty') is not None and q.get('difficulty') not in ('easy', 'medium', 'hard'): return False
+    if q.get('difficulty') is not None and q.get('difficulty') not in ('easy', 'medium', 'hard', 'expert'): return False
     opts = q.get('options')
     return (isinstance(opts, list) and len(opts)==4 and all(isinstance(o,str) and 0<len(o)<=100 for o in opts)
             and len({normalized(o) for o in opts})==4 and type(q.get('correct_index')) is int
@@ -172,8 +172,9 @@ def parse_difficulty(text):
 
     has_easy = bool(re.search(r'\b(?:stargazer|star gazer|easy|beginner|basic|starter|tier 1|level 1|option 1)\b', text))
     has_med = bool(re.search(r'\b(?:astronomer|medium|intermediate|moderate|normal|tier 2|level 2|option 2)\b', text))
-    has_hard = bool(re.search(r'\b(?:astrophysicist|astro physicist|astrophysics|hard|difficult|expert|xpert|advanced|tier 3|level 3|option 3)\b', text))
-    has_all = bool(re.search(r'\b(?:all levels|all level|mix|mixed|curated mix|all tiers|tier 4|level 4|option 4)\b', text))
+    has_hard = bool(re.search(r'\b(?:astrophysicist|astro physicist|astrophysics|hard|difficult|advanced|tier 3|level 3|option 3)\b', text))
+    has_expert = bool(re.search(r'\b(?:expert|scholar|master|phd|graduate|undergrad|tier 4|level 4|option 4)\b', text))
+    has_all = bool(re.search(r'\b(?:all levels|all level|mix|mixed|curated mix|all tiers|tier 5|level 5|option 5)\b', text))
 
     m_level = re.search(r'\b(?:level|tier|option|number|choice)\s+(?:number\s+)?([a-z0-9]+)\b', text)
     if m_level and m_level.group(1) in word_map:
@@ -181,25 +182,29 @@ def parse_difficulty(text):
         if idx == 0: has_easy = True
         elif idx == 1: has_med = True
         elif idx == 2: has_hard = True
-        elif idx == 3: has_all = True
+        elif idx == 3: has_expert = True
+        elif idx == 4: has_all = True
 
-    m_ord = re.search(r'\b(first|second|third|fourth|1st|2nd|3rd|4th)\s+(?:option|level|tier|choice)\b', text)
+    m_ord = re.search(r'\b(first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th)\s+(?:option|level|tier|choice)\b', text)
     if m_ord and m_ord.group(1) in word_map:
         idx = word_map[m_ord.group(1)]
         if idx == 0: has_easy = True
         elif idx == 1: has_med = True
         elif idx == 2: has_hard = True
-        elif idx == 3: has_all = True
+        elif idx == 3: has_expert = True
+        elif idx == 4: has_all = True
 
     if text in {'1', 'one', 'first', '1st'}: has_easy = True
     elif text in {'2', 'two', 'second', '2nd'}: has_med = True
     elif text in {'3', 'three', 'third', '3rd'}: has_hard = True
-    elif text in {'4', 'four', 'fourth', '4th'}: has_all = True
+    elif text in {'4', 'four', 'fourth', '4th'}: has_expert = True
+    elif text in {'5', 'five', 'fifth', '5th'}: has_all = True
 
     matches = []
     if has_easy: matches.append('easy')
     if has_med: matches.append('medium')
     if has_hard: matches.append('hard')
+    if has_expert: matches.append('expert')
     if has_all: matches.append('all')
 
     if len(matches) == 1:
@@ -403,7 +408,7 @@ class TriviaBank:
             try:
                 data = json.loads(r_body)
                 updated = False
-                if 'difficulty' not in data or data['difficulty'] not in ('easy', 'medium', 'hard'):
+                if 'difficulty' not in data or data['difficulty'] not in ('easy', 'medium', 'hard', 'expert'):
                     data['difficulty'] = 'medium'
                     updated = True
                 if 'mode' not in data or data['mode'] not in ('everything', 'solar-system', 'galaxy', 'universe'):
@@ -436,7 +441,7 @@ class TriviaBank:
 
     def add(self, q, sync_curated=False):
         if not validate(q): return False
-        if 'difficulty' not in q or q['difficulty'] not in ('easy', 'medium', 'hard'):
+        if 'difficulty' not in q or q['difficulty'] not in ('easy', 'medium', 'hard', 'expert'):
             q = dict(q, difficulty='medium')
         if 'mode' not in q or q['mode'] not in ('everything', 'solar-system', 'galaxy', 'universe'):
             from .seeds import get_mode_for_question, get_modes_for_question
@@ -773,7 +778,7 @@ class TriviaBank:
                 added=0
                 for q in candidates:
                     if not isinstance(q, dict): continue
-                    if 'difficulty' not in q or q['difficulty'] not in ('easy', 'medium', 'hard'):
+                    if 'difficulty' not in q or q['difficulty'] not in ('easy', 'medium', 'hard', 'expert'):
                         q['difficulty'] = 'medium'
                     if not validate(q): continue
                     idx=q.get('source_index',-1)

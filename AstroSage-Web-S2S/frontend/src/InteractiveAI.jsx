@@ -45,7 +45,7 @@ export default function InteractiveAI({ onNavigate }) {
   const silenceStartRef = useRef(null);
   const stateRef = useRef(appState);
 
-  const PRE_SPEECH_FRAMES = 12;
+  const PRE_SPEECH_FRAMES = 32;
 
   const audioTurnIdRef = useRef(0);
   const audioQueueRef = useRef([]);
@@ -307,9 +307,9 @@ export default function InteractiveAI({ onNavigate }) {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
-          noiseSuppression: voiceModeRef.current !== 'manual',
+          noiseSuppression: true,
           echoCancellation: true,
-          autoGainControl: false,
+          autoGainControl: true,
           channelCount: 1
         }
       });
@@ -360,7 +360,7 @@ export default function InteractiveAI({ onNavigate }) {
           if (!manual) {
             if (evidence.voiced) silenceStartRef.current = null;
             else if (!silenceStartRef.current) silenceStartRef.current = Date.now();
-            const pause = voiceModeRef.current === 'patient' ? 3500 : 1200;
+            const pause = voiceModeRef.current === 'patient' ? 3500 : 2000;
             if (silenceStartRef.current && Date.now() - silenceStartRef.current > pause) {
               sendAudioToBackend();
               return;

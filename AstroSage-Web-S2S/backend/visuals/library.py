@@ -179,6 +179,36 @@ CELESTIAL_CATALOG = {
         "caption": "Rapidly rotating neutron star with intense magnetic fields emitting beams of radiation.",
         "relevance": "Verified NASA celestial archive match",
     },
+    "vera rubin": {
+        "id": "wiki_vera_rubin_lab",
+        "title": "Dr. Vera Rubin Measuring Spectra",
+        "agency": "Carnegie Institution for Science / Wikimedia Commons",
+        "target": "Vera Rubin",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/Vera_Rubin_measuring_spectra_%28cropped%29.jpg/1280px-Vera_Rubin_measuring_spectra_%28cropped%29.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:Vera_Rubin_measuring_spectra_(cropped).jpg",
+        "caption": "Astronomer Dr. Vera Rubin measuring galaxy spectra with a measuring engine at Carnegie's Department of Terrestrial Magnetism. Her pioneering work on galaxy rotation curves provided the first robust observational evidence for dark matter.",
+        "relevance": "Verified historical astronomer archive",
+    },
+    "carl sagan": {
+        "id": "nasa_carl_sagan",
+        "title": "Astronomer Carl Sagan with Viking Lander Model",
+        "agency": "NASA / JPL",
+        "target": "Carl Sagan",
+        "image_url": "https://images-assets.nasa.gov/image/PIA04216/PIA04216~medium.jpg",
+        "source_url": "https://images.nasa.gov/details/PIA04216",
+        "caption": "Astronomer Carl Sagan with a model of the Viking lander in Death Valley, California.",
+        "relevance": "Verified NASA archive portrait",
+    },
+    "edwin hubble": {
+        "id": "wiki_edwin_hubble",
+        "title": "Edwin Hubble at the 100-Inch Hooker Telescope",
+        "agency": "Carnegie Observatories / Wikimedia Commons",
+        "target": "Edwin Hubble",
+        "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/11/Edwin_Hubble.jpg/1280px-Edwin_Hubble.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:Edwin_Hubble.jpg",
+        "caption": "Edwin Hubble at the 100-inch Hooker Telescope at Mount Wilson Observatory, where he proved the expansion of the universe.",
+        "relevance": "Verified historical astronomer archive",
+    },
 }
 
 def verify_celestial_relevance(item, query_keyword):
@@ -229,17 +259,31 @@ def fetch_wikimedia_open_image_sync(query_keyword, names, subjects, kind='photo'
                     matches_subject = True
                     break
             if matches_subject:
-                candidates.append((raw_title, thumburl, desc, imageinfo.get("descriptionurl", "")))
+                # Rank candidates: prefer portraits, spectra, telescopes, observatory over generic objects
+                title_lower = raw_title.lower()
+                desc_lower = desc.lower()
+                priority = 0
+                if any(w in title_lower for w in ("portrait", "spectra", "measuring", "telescope", "observatory", "working")):
+                    priority += 20
+                if any(w in desc_lower for w in ("spectra", "telescope", "observatory", "astronomer", "galaxy rotation")):
+                    priority += 10
+                if any(w in title_lower or w in desc_lower for w in ("quarter", "coin", "stamp", "medal", "currency", "postage", "patch")):
+                    priority -= 50
+                candidates.append((priority, raw_title, thumburl, desc, imageinfo.get("descriptionurl", "")))
         if candidates:
-            cand = candidates[0]
-            desc_clean = cand[2].strip()
+            candidates.sort(key=lambda x: x[0], reverse=True)
+            best = candidates[0]
+            if best[0] < -20:
+                return None
+            _, cand_title, cand_thumb, cand_desc, cand_source = best
+            desc_clean = cand_desc.strip()
             return {
-                "id": "wiki_" + re.sub(r'[^a-zA-Z0-9_]', '_', cand[0])[:30],
-                "title": cand[0],
+                "id": "wiki_" + re.sub(r'[^a-zA-Z0-9_]', '_', cand_title)[:30],
+                "title": cand_title,
                 "agency": "Wikimedia Commons / Science Archive",
                 "target": " · ".join(names).title(),
-                "image_url": cand[1],
-                "source_url": cand[3] or "https://commons.wikimedia.org",
+                "image_url": cand_thumb,
+                "source_url": cand_source or "https://commons.wikimedia.org",
                 "caption": (desc_clean[:350] + ("…" if len(desc_clean) > 350 else "")) if desc_clean else f"Astronomical observation of {' · '.join(names).title()}.",
                 "relevance": "Astronomical archive match",
             }
@@ -353,6 +397,12 @@ def resolve_space_visual(query_text, concept_id=None, allow_fallback=False, **kw
         return dict(CELESTIAL_CATALOG["black hole"])
     if any(k in query_lower for k in ('neutron star', 'pulsar')):
         return dict(CELESTIAL_CATALOG["neutron star"])
+    if any(k in query_lower for k in ('vera rubin', 'dr rubin', 'vera c rubin', 'rubin observatory')):
+        return dict(CELESTIAL_CATALOG["vera rubin"])
+    if 'carl sagan' in query_lower:
+        return dict(CELESTIAL_CATALOG["carl sagan"])
+    if 'edwin hubble' in query_lower:
+        return dict(CELESTIAL_CATALOG["edwin hubble"])
 
     if concept_id:
         cid_lower = str(concept_id).lower()
