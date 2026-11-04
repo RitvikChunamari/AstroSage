@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, X, Mic, MicOff, Pause, Play, Volume2, Zap, RotateCcw, Compass, Sparkles, User, Trophy, Award, RefreshCw } from 'lucide-react';
+import { ArrowRight, Check, X, Mic, MicOff, Pause, Play, Volume2, Zap, RotateCcw, Compass, Sparkles, User, Trophy, Award, RefreshCw, Orbit } from 'lucide-react';
 import useTrivia from './useTrivia';
 import { generateUniqueAstroTitle, getLeaderboard, saveLeaderboardEntry } from './leaderboard';
 
