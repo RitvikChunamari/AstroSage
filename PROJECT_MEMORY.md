@@ -120,3 +120,11 @@ AstroSage is an offline-capable, standalone planetarium and astronomy experience
   `cd AstroSage-Web-S2S/frontend && npm run build` (Vite production build to `dist/`).
 - **Package Mac App**:
   `cd AstroSage-Web-S2S/desktop && node package.cjs`.
+
+## Runtime Fixes & Verification (November 2026)
+- **Trivia View ReferenceError**: Resolved missing `Orbit` import from `lucide-react` in `AstroSage-Web-S2S/frontend/src/trivia/TriviaView.jsx`.
+- **Zero-Error Full Navigation Verification**: Verified end-to-end with Playwright MCP on native app instance (PID 33593):
+  1. Home Menu (0 errors)
+  2. Trivia Callsign + 4 Domains & 4 Difficulties + Question answering & scoring (0 errors)
+  3. Deep Dive Catalog + Topic detail + Spectral bands + Dossier/Lab (0 errors)
+  4. Interactive AI Observatory + S2S WebSocket connection (0 errors)
