@@ -10,10 +10,15 @@
 }
 .welcome-intro {
   display: flex;
-  align-items: baseline;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 24px;
   margin-bottom: 28px;
+}
+.welcome-headline {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .welcome-intro h1 {
   font-size: clamp(32px, 3.5vw, 52px);
@@ -27,9 +32,100 @@
   color: var(--muted);
   letter-spacing: -0.01em;
 }
+.welcome-callsign-bar {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--line);
+  background-color: var(--field);
+  height: 38px;
+  border-radius: 0;
+}
+.welcome-callsign-bar:focus-within {
+  border-color: var(--accent);
+}
+.callsign-bar-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  border-right: 1px solid var(--line);
+  background-color: var(--surface);
+}
+.callsign-bar-input {
+  background: transparent;
+  border: none;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+  padding: 0 12px;
+  outline: none;
+  width: 180px;
+}
+.callsign-bar-input::placeholder {
+  color: var(--muted);
+}
+.callsign-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background-color: var(--accent);
+  color: var(--paper);
+  border: none;
+  border-radius: 0;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 0 14px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+}
+.callsign-bar-btn:hover {
+  background-color: var(--accent-hover);
+}
+.welcome-callsign-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background-color: var(--surface);
+  font-size: 12px;
+  border-radius: 0;
+}
+.pill-tag {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+.pill-name {
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.pill-change-btn {
+  background: transparent;
+  border: none;
+  color: var(--accent);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0 0 0 6px;
+  border-left: 1px solid var(--line);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pill-change-btn:hover {
+  color: var(--accent-hover);
+}
 .experience-choices {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
@@ -39,15 +135,16 @@
   flex-direction: column;
   align-items: flex-start;
   text-align: left;
-  padding: 32px 32px 32px 0;
-  min-height: 240px;
+  padding: 28px 24px 28px 0;
+  min-height: 220px;
   transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms ease-out;
   cursor: pointer;
+  border-radius: 0;
 }
 .experience-choice:not(:first-child) {
   border-left: 1px solid var(--line);
-  padding-left: 32px;
-  padding-right: 24px;
+  padding-left: 24px;
+  padding-right: 20px;
 }
 .experience-choice:active {
   transform: scale(0.98);

@@ -91,56 +91,53 @@ export default function App() {
     <main id="main-content">
       <section className="experience-welcome">
         <div className="welcome-intro">
-          <h1>Explore the cosmos.</h1>
-          <p>
-            {explorerName 
-              ? `Welcome back, Explorer ${explorerName}. Select an experience to begin.`
-              : 'Identify your callsign and select an experience to begin.'}
-          </p>
-        </div>
+          <div className="welcome-headline">
+            <h1>Explore the cosmos.</h1>
+            <p>
+              {explorerName 
+                ? `Explorer ${explorerName} recognized. Select an experience to begin.`
+                : 'Select an experience to begin, or register your explorer callsign.'}
+            </p>
+          </div>
 
-        {/* Platform Entry Callsign Card (if not yet registered) */}
-        {!explorerName && (
-          <div className="welcome-callsign-prompt" role="region" aria-label="Explorer Registration">
-            <div className="prompt-left">
-              <span className="prompt-eyebrow"><User size={13} /> Explorer Callsign</span>
-              <h3>Identify yourself before entering the cosmos.</h3>
-              <p>Your callsign personalizes your planetarium telemetry, leaderboard distinctions, and official observatory house token.</p>
-            </div>
+          {!explorerName ? (
             <form 
-              className="prompt-right-form" 
+              className="welcome-callsign-bar" 
               onSubmit={(e) => {
                 e.preventDefault();
                 updateExplorerName(tempCallsign || 'Stargazer');
                 setTempCallsign('');
               }}
             >
-              <div className="prompt-input-row">
-                <input
-                  type="text"
-                  className="welcome-callsign-input"
-                  placeholder="Enter your name or callsign..."
-                  value={tempCallsign}
-                  onChange={(e) => setTempCallsign(e.target.value)}
-                  maxLength={24}
-                  autoFocus
-                />
-                <button type="submit" className="prompt-save-btn">
-                  Continue <ArrowRight size={14} />
-                </button>
-              </div>
-              <button 
-                type="button" 
-                className="prompt-guest-link"
-                onClick={() => updateExplorerName('Guest Explorer')}
-              >
-                Continue as Guest
+              <span className="callsign-bar-tag">CALLSIGN</span>
+              <input
+                type="text"
+                className="callsign-bar-input"
+                placeholder="Enter callsign..."
+                value={tempCallsign}
+                onChange={(e) => setTempCallsign(e.target.value)}
+                maxLength={24}
+              />
+              <button type="submit" className="callsign-bar-btn">
+                Register <ArrowRight size={13} />
               </button>
             </form>
-          </div>
-        )}
+          ) : (
+            <div className="welcome-callsign-pill">
+              <span className="pill-tag">CALLSIGN //</span>
+              <span className="pill-name">{explorerName}</span>
+              <button 
+                type="button" 
+                className="pill-change-btn"
+                onClick={() => { setTempCallsign(explorerName); setShowCallsignModal(true); }}
+              >
+                Change
+              </button>
+            </div>
+          )}
+        </div>
 
-        <div className="experience-choices experience-choices-grid">
+        <div className="experience-choices">
           <button className="experience-choice" onClick={() => navigate('trivia')}>
             <div className="choice-top">
               <span className="choice-index">01</span>
@@ -150,7 +147,7 @@ export default function App() {
             <p>Six questions per round. Timed choices and spoken explanations.</p>
           </button>
           
-          <button className="experience-choice deepdive-choice" onClick={() => navigate('deepdive')}>
+          <button className="experience-choice" onClick={() => navigate('deepdive')}>
             <div className="choice-top">
               <span className="choice-index">02</span>
               <ArrowRight size={24} strokeWidth={1.5} />
@@ -159,7 +156,7 @@ export default function App() {
             <p>Six topics with high-resolution imagery and audio narration.</p>
           </button>
           
-          <button className="experience-choice ai-choice" onClick={() => navigate('ai')}>
+          <button className="experience-choice" onClick={() => navigate('ai')}>
             <div className="choice-top">
               <span className="choice-index">03</span>
               <ArrowRight size={24} strokeWidth={1.5} />
@@ -168,13 +165,13 @@ export default function App() {
             <p>Open voice and text conversation with the astronomy model.</p>
           </button>
 
-          <button className="experience-choice sorting-choice" onClick={() => navigate('sorting')}>
+          <button className="experience-choice" onClick={() => navigate('sorting')}>
             <div className="choice-top">
               <span className="choice-index">04</span>
-              <Sparkles size={24} strokeWidth={1.5} />
+              <ArrowRight size={24} strokeWidth={1.5} />
             </div>
-            <h2>Celestial<br />Sorting.</h2>
-            <p>Discover your astrophysical house and claim your verified digital token.</p>
+            <h2>Celestial<br />sorting.</h2>
+            <p>Astrophysical house alignment and archival digital token.</p>
           </button>
         </div>
       </section>
@@ -183,7 +180,8 @@ export default function App() {
     {/* Callsign Modal for Masthead Editing */}
     {showCallsignModal && (
       <div className="callsign-modal-backdrop" onClick={() => setShowCallsignModal(false)}>
-        <div className="callsign-modal-card" onClick={e => e.stopPropagation()}>
+        <div className="callsign-modal-card swiss-frame" onClick={e => e.stopPropagation()}>
+          <div className="corner-tl" /><div className="corner-br" />
           <div className="modal-header">
             <h3>Update Explorer Callsign</h3>
             <button className="modal-close-btn" onClick={() => setShowCallsignModal(false)}>
@@ -205,10 +203,10 @@ export default function App() {
               autoFocus
             />
             <div className="modal-actions">
-              <button type="submit" className="primary-action">
+              <button type="submit" className="swiss-btn-primary" style={{ padding: '8px 16px' }}>
                 Save Callsign
               </button>
-              <button type="button" className="secondary-action" onClick={() => setShowCallsignModal(false)}>
+              <button type="button" className="toolbar-btn" onClick={() => setShowCallsignModal(false)}>
                 Cancel
               </button>
             </div>

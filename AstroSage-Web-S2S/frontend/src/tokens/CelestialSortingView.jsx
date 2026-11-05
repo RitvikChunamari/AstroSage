@@ -1,9 +1,108 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  ArrowLeft, ArrowRight, Sparkles, Orbit, Zap, Sun, Shield, 
-  Send, Check, Printer, Volume2, User, Award, RefreshCw, Copy, CheckCheck
+  ArrowLeft, ArrowRight, Shield, Send, Check, Printer, 
+  Volume2, RefreshCw, Copy, CheckCheck 
 } from 'lucide-react';
 import './tokens.css';
+
+// ------------------------------------------------------------------------------
+// Geometric Celestial Crests (Strict Swiss 1px Vector Linework, Zero AI Slop)
+// ------------------------------------------------------------------------------
+
+function PulsarCrest({ color = 'currentColor', size = 72 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+      {/* Outer Coordinate Reticle */}
+      <circle cx="50" cy="50" r="44" stroke={color} strokeWidth="1" strokeDasharray="2 3" opacity="0.6" />
+      <circle cx="50" cy="50" r="32" stroke={color} strokeWidth="1" opacity="0.8" />
+      {/* Relativistic Jet Axes */}
+      <line x1="50" y1="6" x2="50" y2="94" stroke={color} strokeWidth="1.5" />
+      <line x1="6" y1="50" x2="94" y2="50" stroke={color} strokeWidth="0.8" strokeDasharray="1 2" opacity="0.5" />
+      {/* Magnetic Dipole Loops */}
+      <path d="M 50 20 C 72 20, 78 50, 50 50 C 22 50, 28 20, 50 20 Z" stroke={color} strokeWidth="1" opacity="0.75" />
+      <path d="M 50 50 C 78 50, 72 80, 50 80 C 28 80, 22 50, 50 50 Z" stroke={color} strokeWidth="1" opacity="0.75" />
+      {/* Rotating Pulse Beams */}
+      <line x1="28" y1="28" x2="72" y2="72" stroke={color} strokeWidth="1.2" strokeDasharray="4 2" />
+      <line x1="72" y1="28" x2="28" y2="72" stroke={color} strokeWidth="1.2" strokeDasharray="4 2" />
+      {/* Dense Neutron Core */}
+      <circle cx="50" cy="50" r="5" fill={color} />
+      <circle cx="50" cy="50" r="8" stroke={color} strokeWidth="1" />
+    </svg>
+  );
+}
+
+function NebulaCrest({ color = 'currentColor', size = 72 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+      {/* Outer Hexagonal JWST Geometry */}
+      <polygon points="50,8 86,28 86,72 50,92 14,72 14,28" stroke={color} strokeWidth="1" opacity="0.65" />
+      <polygon points="50,22 74,36 74,64 50,78 26,64 26,36" stroke={color} strokeWidth="1" strokeDasharray="2 2" opacity="0.8" />
+      {/* Stellar Coordinates Lattice */}
+      <line x1="50" y1="8" x2="50" y2="92" stroke={color} strokeWidth="0.8" opacity="0.4" />
+      <line x1="14" y1="50" x2="86" y2="50" stroke={color} strokeWidth="0.8" opacity="0.4" />
+      {/* Nucleation Star Formation Rings */}
+      <circle cx="50" cy="50" r="18" stroke={color} strokeWidth="1.2" />
+      <circle cx="50" cy="50" r="2" fill={color} />
+      <circle cx="36" cy="38" r="2" fill={color} opacity="0.9" />
+      <circle cx="64" cy="62" r="2" fill={color} opacity="0.9" />
+      <circle cx="64" cy="38" r="1.5" fill={color} opacity="0.7" />
+      <circle cx="36" cy="62" r="1.5" fill={color} opacity="0.7" />
+      {/* Radiant Diffraction Crosshairs */}
+      <line x1="50" y1="36" x2="50" y2="64" stroke={color} strokeWidth="1" />
+      <line x1="36" y1="50" x2="64" y2="50" stroke={color} strokeWidth="1" />
+    </svg>
+  );
+}
+
+function HorizonCrest({ color = 'currentColor', size = 72 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+      {/* Accretion Geodesic Ellipses */}
+      <ellipse cx="50" cy="50" rx="42" ry="16" stroke={color} strokeWidth="1" opacity="0.6" />
+      <ellipse cx="50" cy="50" rx="34" ry="24" stroke={color} strokeWidth="0.8" strokeDasharray="3 2" opacity="0.5" />
+      {/* Gravitational Lensing Arc */}
+      <path d="M 12 50 A 38 38 0 0 1 88 50" stroke={color} strokeWidth="1.4" opacity="0.85" />
+      <path d="M 20 50 A 30 20 0 0 1 80 50" stroke={color} strokeWidth="1" opacity="0.7" />
+      {/* Photon Sphere */}
+      <circle cx="50" cy="50" r="18" stroke={color} strokeWidth="1.2" strokeDasharray="4 2" />
+      {/* Event Horizon Singularity */}
+      <circle cx="50" cy="50" r="11" fill="var(--paper)" stroke={color} strokeWidth="1.6" />
+      <circle cx="50" cy="50" r="3" fill={color} />
+      {/* Spacetime Metric Crosshairs */}
+      <line x1="50" y1="12" x2="50" y2="28" stroke={color} strokeWidth="1" />
+      <line x1="50" y1="72" x2="50" y2="88" stroke={color} strokeWidth="1" />
+      <line x1="12" y1="50" x2="28" y2="50" stroke={color} strokeWidth="1" />
+      <line x1="72" y1="50" x2="88" y2="50" stroke={color} strokeWidth="1" />
+    </svg>
+  );
+}
+
+function HeliosphereCrest({ color = 'currentColor', size = 72 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+      {/* Outer Magnetospheric Bow Shock */}
+      <path d="M 82 18 C 50 18, 30 32, 30 50 C 30 68, 50 82, 82 82" stroke={color} strokeWidth="1.5" opacity="0.8" />
+      <path d="M 88 28 C 64 28, 44 38, 44 50 C 44 62, 64 72, 88 72" stroke={color} strokeWidth="1" strokeDasharray="2 3" opacity="0.6" />
+      {/* Solar Core & Corona Rays */}
+      <circle cx="24" cy="50" r="10" stroke={color} strokeWidth="1.4" fill="var(--field)" />
+      <circle cx="24" cy="50" r="3" fill={color} />
+      {/* Parker Spiral Solar Wind Streamlines */}
+      <path d="M 24 50 Q 50 42, 86 36" stroke={color} strokeWidth="1" opacity="0.7" />
+      <path d="M 24 50 Q 55 50, 92 50" stroke={color} strokeWidth="1" opacity="0.85" />
+      <path d="M 24 50 Q 50 58, 86 64" stroke={color} strokeWidth="1" opacity="0.7" />
+      {/* Planetary Target Reticle */}
+      <circle cx="70" cy="50" r="5" stroke={color} strokeWidth="1.2" />
+      <circle cx="70" cy="50" r="1.5" fill={color} />
+      {/* Orientation Marks */}
+      <line x1="70" y1="40" x2="70" y2="43" stroke={color} strokeWidth="1" />
+      <line x1="70" y1="57" x2="70" y2="60" stroke={color} strokeWidth="1" />
+    </svg>
+  );
+}
+
+// ------------------------------------------------------------------------------
+// House / Order Definitions (Restrained Astronomical Palette)
+// ------------------------------------------------------------------------------
 
 const HOUSES = {
   pulsar: {
@@ -12,11 +111,10 @@ const HOUSES = {
     subtitle: 'Relativistic Navigators & Chronometrists',
     motto: 'Temporal Precision Across Infinite Space',
     domain: 'Neutron dynamics, magnetic fields, and JILA strontium optical lattice clocks',
-    color: '#00e5ff',
-    colorSecondary: '#7c4dff',
-    icon: Zap,
-    description: 'You are attuned to the relentless pulse of the cosmos. Like Jun Ye’s 3D optical lattice atomic clocks at CU Boulder’s JILA, you prize absolute precision, analytical clarity, and enduring signals through the deep void.',
-    cuAffiliation: 'JILA Optical Lattice Atomic Clocks & Deep Space Navigation'
+    cuAffiliation: 'JILA Optical Lattice Atomic Clocks & Deep Space Navigation',
+    color: '#78a6c8',
+    crest: PulsarCrest,
+    description: 'You are attuned to the relentless pulse of the cosmos. Like Jun Ye’s 3D optical lattice atomic clocks at CU Boulder’s JILA, you prize absolute precision, analytical clarity, and enduring signals through the deep void.'
   },
   nebula: {
     id: 'nebula',
@@ -24,11 +122,10 @@ const HOUSES = {
     subtitle: 'Stellar Weavers & Spectroscopists',
     motto: 'From Cosmic Stardust, Infinite Forms',
     domain: 'Stellar nurseries, JWST spectroscopy, and chemical element synthesis',
-    color: '#ff4081',
-    colorSecondary: '#ffab40',
-    icon: Sparkles,
-    description: 'You perceive the cosmos as an interconnected crucible of creation. You are drawn to the birth of stars within Carina and Orion, the infrared visions of Webb, and the cosmic origin of every atom in our bodies.',
-    cuAffiliation: 'CASA & Sommers-Bausch Research Observatories'
+    cuAffiliation: 'CASA & Sommers-Bausch Research Observatories',
+    color: '#c47d89',
+    crest: NebulaCrest,
+    description: 'You perceive the cosmos as an interconnected crucible of creation. You are drawn to the birth of stars within Carina and Orion, the infrared visions of Webb, and the cosmic origin of every atom in our bodies.'
   },
   horizon: {
     id: 'horizon',
@@ -36,11 +133,10 @@ const HOUSES = {
     subtitle: 'Spacetime Pioneers & Singularity Explorers',
     motto: 'Where Light Bends, Courage Prevails',
     domain: 'Supermassive black holes, gravitational lensing, and extreme spacetime',
-    color: '#ffd700',
-    colorSecondary: '#ff6d00',
-    icon: Orbit,
-    description: 'You confront the ultimate frontiers of physical law. Unflinching before Sagittarius A*, TON 618, and relativistic jets, you seek answers where light itself yields to the curvature of spacetime.',
-    cuAffiliation: 'CU Boulder Theoretical Astrophysics & Black Hole Dynamics'
+    cuAffiliation: 'CU Boulder Theoretical Astrophysics & Black Hole Dynamics',
+    color: 'var(--accent)',
+    crest: HorizonCrest,
+    description: 'You confront the ultimate frontiers of physical law. Unflinching before Sagittarius A*, TON 618, and relativistic jets, you seek answers where light itself yields to the curvature of spacetime.'
   },
   heliosphere: {
     id: 'heliosphere',
@@ -48,11 +144,10 @@ const HOUSES = {
     subtitle: 'Planetary Guardians & Solar Physicists',
     motto: 'Guiding Light Across Planetary Shores',
     domain: 'Solar wind, planetary atmospheres, and LASP deep space missions',
-    color: '#00e676',
-    colorSecondary: '#ffd600',
-    icon: Sun,
-    description: 'You safeguard and explore planetary realms. Walking the path of LASP, which has flown instruments to every planet in the solar system and beyond, your spirit explores the solar wind and habitable worlds.',
-    cuAffiliation: 'Laboratory for Atmospheric and Space Physics (LASP)'
+    cuAffiliation: 'Laboratory for Atmospheric and Space Physics (LASP)',
+    color: '#82a898',
+    crest: HeliosphereCrest,
+    description: 'You safeguard and explore planetary realms. Walking the path of LASP, which has flown instruments to every planet in the solar system and beyond, your spirit explores the solar wind and habitable worlds.'
   }
 };
 
@@ -111,7 +206,6 @@ export default function CelestialSortingView({
   const [assignedHouse, setAssignedHouse] = useState(initialHouse || 'pulsar');
   const [tokenId, setTokenId] = useState('');
   const [localName, setLocalName] = useState(explorerName || '');
-  const [isEditingName, setIsEditingName] = useState(false);
   
   // Email dispatch state
   const [emailInput, setEmailInput] = useState('');
@@ -158,7 +252,6 @@ export default function CelestialSortingView({
     if (currentQIndex + 1 < SORTING_QUESTIONS.length) {
       setCurrentQIndex(currentQIndex + 1);
     } else {
-      // Calculate winner
       finishSorting(nextScores);
     }
   };
@@ -176,7 +269,6 @@ export default function CelestialSortingView({
       }
     }
 
-    const houseInfo = HOUSES[bestHouse];
     const prefix = bestHouse.toUpperCase().slice(0, 4);
     const randHex = Math.floor(Math.random() * 0xffffff).toString(16).toUpperCase().padStart(6, '0');
     const genTokenId = `FSK-${prefix}-${randHex}`;
@@ -185,9 +277,8 @@ export default function CelestialSortingView({
       setAssignedHouse(bestHouse);
       setTokenId(genTokenId);
       setPhase('token');
-      // Proclaim induction via audio
       playProclamation(bestHouse, localName || 'Explorer');
-    }, 2200);
+    }, 2000);
   };
 
   const playProclamation = async (houseKey, name) => {
@@ -257,208 +348,248 @@ export default function CelestialSortingView({
   };
 
   const activeHouse = HOUSES[assignedHouse] || HOUSES.pulsar;
-  const HouseIcon = activeHouse.icon;
+  const CrestComponent = activeHouse.crest;
 
   return (
-    <div className="sorting-viewport" style={{ '--house-color': activeHouse.color }}>
-      {/* Navigation Bar */}
+    <div className="sorting-viewport">
+      {/* Swiss Editorial Masthead / Navigation */}
       <nav className="sorting-nav" aria-label="Celestial Sorting Navigation">
         <div className="sorting-nav-left">
           <button className="sorting-back-btn" onClick={() => onNavigate('home')}>
-            <ArrowLeft size={16} /> All experiences
+            <ArrowLeft size={13} /> All experiences
           </button>
-          <span className="sorting-callsign-pill">
-            <User size={13} /> {localName || 'Explorer'}
-          </span>
+          <div className="sorting-nav-divider" />
+          <span className="sorting-nav-tag">CEREMONY // FISKE ARCHIVES</span>
         </div>
         <div className="sorting-nav-right">
-          <button className="sorting-aux-btn" onClick={() => onNavigate('trivia')}>
-            Interactive Trivia <ArrowRight size={14} />
-          </button>
+          <div className="sorting-callsign-display">
+            <span className="callsign-label">EXPLORER //</span>
+            <span className="callsign-value">{localName || 'Explorer'}</span>
+          </div>
         </div>
       </nav>
 
       {/* Main Container */}
       <div className="ceremony-container">
 
-        {/* PHASE 1: INTRO / NAME SETUP */}
+        {/* PHASE 1: INTRO / CONFIRM CALLSIGN */}
         {phase === 'intro' && (
-          <div className="intro-card">
+          <div className="intro-stage">
             <div className="ceremony-header">
               <span className="ceremony-eyebrow">
-                <Sparkles size={14} /> Fiske Planetarium · Celestial Sorting
+                01 // OBSERVATORY CEREMONY
               </span>
-              <h1 className="ceremony-title">Discover Your Cosmic Order.</h1>
+              <h1 className="ceremony-title">Celestial Sorting Rite.</h1>
               <p className="ceremony-subtitle">
-                Just as ancient stargazers aligned with the constellations, every explorer at AstroSage belongs to a distinguished astrophysical house. Take the Celestial Sorting Rite to claim your verified digital token.
+                Just as astronomical observatories align their instruments to celestial coordinates, every explorer at AstroSage is assigned an astrophysical house based on scientific temperament and cosmological affinities.
               </p>
             </div>
 
-            <div className="sorting-question-card" style={{ maxWidth: 540, margin: '0 auto' }}>
-              <div style={{ marginBottom: '1.25rem' }}>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#94a3b8', marginBottom: '0.5rem' }}>
-                  Explorer Callsign / Name
+            <div className="swiss-frame" style={{ maxWidth: 640 }}>
+              <div className="corner-tl" />
+              <div className="corner-br" />
+              
+              <div className="intro-callsign-box">
+                <label className="swiss-label">
+                  CONFIRM EXPLORER CALLSIGN
                 </label>
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <div className="swiss-input-group">
                   <input
                     type="text"
-                    className="dispatch-input"
-                    placeholder="Enter your name or callsign..."
+                    className="swiss-text-input"
+                    placeholder="Enter explorer callsign..."
                     value={localName}
                     onChange={(e) => setLocalName(e.target.value)}
                     maxLength={24}
                     autoFocus
                   />
+                  <button 
+                    className="swiss-btn-primary"
+                    onClick={handleStartQuiz}
+                  >
+                    Begin Sorting Rite <ArrowRight size={14} />
+                  </button>
                 </div>
-                <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.5rem' }}>
-                  Your name will be inscribed on your verified Planetarium digital token.
+                <div className="swiss-caption">
+                  This callsign will be indelibly inscribed upon your archival digital token certificate.
                 </div>
               </div>
-
-              <button 
-                className="dispatch-submit-btn" 
-                style={{ width: '100%', justifyContent: 'center' }}
-                onClick={handleStartQuiz}
-              >
-                Begin Celestial Sorting Rite <ArrowRight size={16} />
-              </button>
             </div>
           </div>
         )}
 
         {/* PHASE 2: SORTING QUIZ */}
         {phase === 'quiz' && (
-          <div className="quiz-container">
-            <div className="sorting-progress-bar">
-              {SORTING_QUESTIONS.map((q, idx) => (
-                <div 
-                  key={q.id} 
-                  className={`progress-step ${idx < currentQIndex ? 'completed' : idx === currentQIndex ? 'active' : ''}`}
-                />
+          <div className="quiz-stage">
+            <div className="quiz-progress-row">
+              <span className="quiz-inquiry-index">
+                INQUIRY 0{currentQIndex + 1} // 0{SORTING_QUESTIONS.length}
+              </span>
+              <div className="quiz-steps-tracker">
+                {SORTING_QUESTIONS.map((q, idx) => (
+                  <span 
+                    key={q.id}
+                    className={`step-marker ${idx === currentQIndex ? 'active' : idx < currentQIndex ? 'completed' : ''}`}
+                  >
+                    0{idx + 1}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <h2 className="sorting-prompt">
+              {SORTING_QUESTIONS[currentQIndex].prompt}
+            </h2>
+
+            <div className="sorting-options-list">
+              {SORTING_QUESTIONS[currentQIndex].choices.map((c) => (
+                <button 
+                  key={c.key} 
+                  className="sorting-option-row"
+                  onClick={() => handleSelectChoice(c.house)}
+                >
+                  <span className="option-key">[{c.key}]</span>
+                  <span className="option-text">{c.text}</span>
+                  <ArrowRight size={15} className="option-arrow" />
+                </button>
               ))}
             </div>
 
-            <div className="sorting-question-card">
-              <div className="ceremony-eyebrow">
-                Inquiry {currentQIndex + 1} of {SORTING_QUESTIONS.length}
-              </div>
-              <h2 className="sorting-question-prompt">
-                {SORTING_QUESTIONS[currentQIndex].prompt}
-              </h2>
-
-              <div className="sorting-choices-grid">
-                {SORTING_QUESTIONS[currentQIndex].choices.map((c) => (
-                  <button 
-                    key={c.key} 
-                    className="sorting-choice-btn"
-                    onClick={() => handleSelectChoice(c.house)}
-                  >
-                    <span className="sorting-choice-key">{c.key}</span>
-                    <span>{c.text}</span>
-                  </button>
-                ))}
-              </div>
-
-              <div style={{ marginTop: '1.25rem', fontSize: '0.78rem', color: '#64748b', textAlign: 'center' }}>
-                Press keyboard keys [1–4] to select your response
-              </div>
+            <div className="quiz-footer-hint">
+              <span>Press numeric keys [ 1 – 4 ] on keyboard to select</span>
+              <span>Observatory Telemetry Active</span>
             </div>
           </div>
         )}
 
-        {/* PHASE 3: ALIGNING ANIMATION */}
+        {/* PHASE 3: ASTROMETRIC SCANNING (ZERO AI SLOP) */}
         {phase === 'aligning' && (
-          <div className="aligning-screen">
-            <div className="cosmic-alignment-orb">
-              <div className="orb-ring orb-ring-1" />
-              <div className="orb-ring orb-ring-2" />
-              <div className="orb-core" />
+          <div className="scanning-stage">
+            <div className="astrometric-reticle">
+              <svg className="reticle-svg" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+                {/* Concentric Coordinate Rings */}
+                <circle cx="50" cy="50" r="48" stroke="var(--line)" strokeWidth="1" />
+                <circle cx="50" cy="50" r="34" stroke="var(--line)" strokeWidth="1" strokeDasharray="3 3" />
+                <circle cx="50" cy="50" r="18" stroke="var(--line)" strokeWidth="1" />
+                {/* 90-degree Axis Hairlines */}
+                <line x1="50" y1="2" x2="50" y2="98" stroke="var(--line)" strokeWidth="0.8" />
+                <line x1="2" y1="50" x2="98" y2="50" stroke="var(--line)" strokeWidth="0.8" />
+                {/* Rotating Sweep Line */}
+                <line x1="50" y1="50" x2="88" y2="22" stroke="var(--accent)" strokeWidth="1.5" />
+              </svg>
+              <div className="reticle-center-dot" />
             </div>
-            <div className="ceremony-eyebrow">Harmonizing Fiske Planetarium Telemetry</div>
-            <h2 className="ceremony-title" style={{ fontSize: '1.8rem' }}>The Cosmos is Deciding…</h2>
-            <p className="ceremony-subtitle">
-              Evaluating your astrophysical affinities, curiosity vectors, and cosmic temperament.
+
+            <div className="ceremony-eyebrow" style={{ color: 'var(--accent)' }}>
+              ASTROMETRIC HARMONIZATION IN PROGRESS
+            </div>
+            <h2 className="scanning-headline">The cosmos is deciding.</h2>
+            <p className="scanning-ticker">
+              Evaluating your astrophysical affinities, curiosity vectors, and scientific temperament against Fiske Planetarium archives…
             </p>
           </div>
         )}
 
-        {/* PHASE 4: TOKEN PRESENTATION */}
+        {/* PHASE 4: ARCHIVAL DIGITAL TOKEN PRESENTATION */}
         {phase === 'token' && (
-          <div className="token-presentation-wrap">
-            <div className="ceremony-header" style={{ marginBottom: '1.25rem' }}>
+          <div className="token-stage">
+            <div className="ceremony-header" style={{ marginBottom: 16 }}>
               <span className="ceremony-eyebrow" style={{ color: activeHouse.color }}>
-                <Award size={14} /> Official Planetarium Induction
+                OFFICIAL OBSERVATORY INDUCTION // RECORD INSCRIBED
               </span>
-              <h1 className="ceremony-title" style={{ fontSize: '2rem' }}>
-                Welcome to {activeHouse.title}
+              <h1 className="ceremony-title" style={{ fontSize: 'clamp(26px, 2.8vw, 36px)' }}>
+                {activeHouse.title}.
               </h1>
               <p className="ceremony-subtitle">
-                The sorting rite is complete. Explorer <strong>{localName || 'Explorer'}</strong> has been formally inducted into the cosmic annals of Fiske Planetarium.
+                The sorting rite is complete. Explorer <strong>{localName || 'Explorer'}</strong> has been formally inducted into the permanent astronomical ledger of Fiske Planetarium.
               </p>
             </div>
 
-            {/* THE DIGITAL TOKEN CARD */}
-            <div className="cosmic-digital-token">
-              <div className="token-halo-bg" />
-              <div className="token-header">
-                <div className="token-seal-group">
-                  <Orbit size={28} color={activeHouse.color} strokeWidth={1.7} />
-                  <div className="token-fiske-seal">
-                    Fiske Planetarium · CU Boulder<br />
-                    Autonomous Astrophysical Observatories
-                  </div>
+            {/* THE ARCHIVAL DIGITAL TOKEN CERTIFICATE */}
+            <div className="archival-certificate">
+              <div className="corner-tl" />
+              <div className="corner-tr" />
+              <div className="corner-bl" />
+              <div className="corner-br" />
+
+              <div className="cert-header">
+                <div className="cert-seal-block">
+                  <span className="cert-fiske-title">
+                    Fiske Planetarium · University of Colorado Boulder
+                  </span>
+                  <span className="cert-fiske-subtitle">
+                    Autonomous Astrophysical Archives & Celestial Sorting Rite
+                  </span>
                 </div>
-                <div className="token-id-badge" title="Unique Digital Token ID">
-                  {tokenId}
+                <div className="cert-meta-block">
+                  <span className="cert-record-id">
+                    RECORD // {tokenId}
+                  </span>
+                  <span className="cert-timestamp">
+                    INSCRIBED: {new Date().toISOString().slice(0, 10)}
+                  </span>
                 </div>
               </div>
 
-              <div className="token-body-grid">
-                <div className="token-crest-container">
-                  <HouseIcon size={52} color={activeHouse.color} strokeWidth={1.5} className="token-crest-svg" />
+              <div className="cert-body-layout">
+                <div className="cert-crest-frame">
+                  <CrestComponent color={activeHouse.color} size={82} />
                 </div>
-                <div className="token-text-col">
-                  <h2 className="token-assigned-name">
+                <div className="cert-details-col">
+                  <span className="cert-induction-label">
+                    CONFERRED TO EXPLORER
+                  </span>
+                  <h2 className="cert-user-name">
                     {localName || 'Explorer'}
                   </h2>
-                  <h3 className="token-order-title">
+                  <h3 className="cert-order-title" style={{ color: activeHouse.color }}>
                     {activeHouse.title}
                   </h3>
-                  <div className="token-motto">
+                  <div className="cert-motto">
                     “{activeHouse.motto}”
                   </div>
-                  <div className="token-domain-tag">
-                    <strong>Domain:</strong> {activeHouse.domain}
+                  <div className="cert-domain-row">
+                    <strong>Research Domain:</strong> {activeHouse.domain}
+                  </div>
+                  <div className="cert-affiliation-row">
+                    <strong>Academic Affiliation:</strong> {activeHouse.cuAffiliation}
                   </div>
                 </div>
               </div>
 
-              <div className="token-footer">
-                <span>Academic Affiliation: <strong>{activeHouse.cuAffiliation}</strong></span>
-                <span>Verified by AstroSage Engine · Relocatable Planetarium</span>
+              <div className="cert-footer">
+                <span>Permanent Inscription: AstroSage Autonomous Archives</span>
+                <span className="cert-verification-stamp">
+                  VERIFIED DIGITAL TOKEN
+                </span>
               </div>
             </div>
 
-            {/* EMAIL DISPATCH CARD WITH STRICT ZERO-STORAGE GUARANTEE */}
-            <div className="token-dispatch-card">
-              <div className="dispatch-title-row">
-                <Send size={18} color={activeHouse.color} />
-                <span>Receive Your Official Digital Token via Email</span>
+            {/* EMAIL DISPATCH SECTION WITH STRICT PRIVACY GUARANTEE */}
+            <div className="dispatch-section">
+              <div className="dispatch-header">
+                <span className="dispatch-header-title">
+                  <Send size={13} style={{ color: activeHouse.color }} /> Archival Certificate Dispatch
+                </span>
+                <span style={{ fontSize: 11, color: 'var(--muted)', letterSpacing: '0.05em' }}>
+                  FORMAT // COMMEMORATIVE HTML
+                </span>
               </div>
-              <p className="dispatch-description">
-                Receive a commemorative HTML digital certificate and high-resolution credentials directly in your personal inbox.
+
+              <p className="dispatch-desc">
+                Receive your official high-resolution induction certificate and credential token directly in your electronic mailbox.
               </p>
 
               {dispatchStatus === 'sent' ? (
-                <div className="dispatch-success-box">
-                  <Check size={20} />
-                  <span>Token dispatched! Check your inbox for your official AstroSage induction certificate.</span>
+                <div className="dispatch-success-notice">
+                  <Check size={16} />
+                  <span>Certificate dispatched. Check your personal inbox for your official credentials.</span>
                 </div>
               ) : (
-                <form onSubmit={handleDispatchEmail} className="dispatch-form">
+                <form onSubmit={handleDispatchEmail} className="dispatch-form-row">
                   <input
                     type="email"
-                    className="dispatch-input"
+                    className="dispatch-email-input"
                     placeholder="Enter your email address..."
                     value={emailInput}
                     onChange={(e) => setEmailInput(e.target.value)}
@@ -469,51 +600,52 @@ export default function CelestialSortingView({
                     className="dispatch-submit-btn"
                     disabled={dispatchStatus === 'sending'}
                   >
-                    {dispatchStatus === 'sending' ? 'Dispatching…' : 'Send Digital Token'}
+                    {dispatchStatus === 'sending' ? 'Dispatching…' : 'Dispatch Certificate'}
                   </button>
                 </form>
               )}
 
-              <div className="strict-privacy-banner">
-                <Shield size={16} style={{ flexShrink: 0, marginTop: 2 }} color="#60a5fa" />
+              <div className="privacy-notice">
+                <Shield size={14} />
                 <span>
-                  <strong>Strict Privacy Guarantee:</strong> Your email address is strictly used in memory to dispatch this token and is <strong>never stored in the database, server cache, or telemetry</strong>. Only your name and token identifier are registered in the planetarium archives.
+                  <strong>Strict Privacy Guarantee:</strong> Your email address is strictly used in volatile server memory to transmit this certificate and is <strong>never stored in the SQLite database, server logs, or telemetry cache</strong>. Only your name, house affiliation, and token ID are preserved in the observatory archives.
                 </span>
               </div>
             </div>
 
-            {/* ACTION BUTTONS */}
-            <div className="token-actions-row">
+            {/* ACTIONS TOOLBAR */}
+            <div className="token-toolbar">
               <button 
-                className="token-action-btn"
+                className="toolbar-btn"
                 onClick={() => playProclamation(assignedHouse, localName)}
                 disabled={isPlayingAudio}
               >
-                <Volume2 size={16} /> {isPlayingAudio ? 'Proclaiming…' : 'Listen to Proclamation'}
+                <Volume2 size={13} /> {isPlayingAudio ? 'Proclaiming…' : 'Spoken Proclamation'}
               </button>
               <button 
-                className="token-action-btn"
+                className="toolbar-btn"
                 onClick={handleCopyToken}
               >
-                {copiedToken ? <CheckCheck size={16} color="#00e676" /> : <Copy size={16} />}
+                {copiedToken ? <CheckCheck size={13} style={{ color: 'var(--positive)' }} /> : <Copy size={13} />}
                 {copiedToken ? 'Token ID Copied' : 'Copy Token ID'}
               </button>
               <button 
-                className="token-action-btn"
+                className="toolbar-btn"
                 onClick={() => window.print()}
               >
-                <Printer size={16} /> Print / Save Certificate
+                <Printer size={13} /> Print Certificate
               </button>
               <button 
-                className="token-action-btn"
+                className="toolbar-btn"
                 onClick={() => {
                   setPhase('quiz');
                   setCurrentQIndex(0);
                 }}
               >
-                <RefreshCw size={16} /> Retake Sorting Rite
+                <RefreshCw size={13} /> Retake Sorting Rite
               </button>
             </div>
+
           </div>
         )}
 
