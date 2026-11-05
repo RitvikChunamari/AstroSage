@@ -112,7 +112,7 @@ const HOUSES = {
     motto: 'Temporal Precision Across Infinite Space',
     domain: 'Neutron dynamics, magnetic fields, and JILA strontium optical lattice clocks',
     cuAffiliation: 'JILA Optical Lattice Atomic Clocks & Deep Space Navigation',
-    color: '#78a6c8',
+    color: 'var(--accent)',
     crest: PulsarCrest,
     description: 'You are attuned to the relentless pulse of the cosmos. Like Jun Ye’s 3D optical lattice atomic clocks at CU Boulder’s JILA, you prize absolute precision, analytical clarity, and enduring signals through the deep void.'
   },
@@ -123,7 +123,7 @@ const HOUSES = {
     motto: 'From Cosmic Stardust, Infinite Forms',
     domain: 'Stellar nurseries, JWST spectroscopy, and chemical element synthesis',
     cuAffiliation: 'CASA & Sommers-Bausch Research Observatories',
-    color: '#c47d89',
+    color: 'var(--accent)',
     crest: NebulaCrest,
     description: 'You perceive the cosmos as an interconnected crucible of creation. You are drawn to the birth of stars within Carina and Orion, the infrared visions of Webb, and the cosmic origin of every atom in our bodies.'
   },
@@ -145,7 +145,7 @@ const HOUSES = {
     motto: 'Guiding Light Across Planetary Shores',
     domain: 'Solar wind, planetary atmospheres, and LASP deep space missions',
     cuAffiliation: 'Laboratory for Atmospheric and Space Physics (LASP)',
-    color: '#82a898',
+    color: 'var(--accent)',
     crest: HeliosphereCrest,
     description: 'You safeguard and explore planetary realms. Walking the path of LASP, which has flown instruments to every planet in the solar system and beyond, your spirit explores the solar wind and habitable worlds.'
   }
