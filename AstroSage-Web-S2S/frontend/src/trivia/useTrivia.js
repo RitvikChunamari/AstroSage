@@ -74,7 +74,8 @@ export default function useTrivia() {
       const merged = new Float32Array(size); let offset = 0;
       for (const part of buffers) { merged.set(part, offset); offset += part.length; }
       buffers = [];
-      const voiceActive = ['answering', 'setup'].includes(stateRef.current.phase);
+      // Only process voice input when actively answering a question with mic enabled
+      const voiceActive = stateRef.current.phase === 'answering';
       if (size < 3200 || !voiceActive) return;
       update({ phase: 'recognizing' });
       ws.send(merged.buffer);
@@ -389,13 +390,6 @@ export default function useTrivia() {
       stopMic();
       controls.current = {};
     };
-  }, []);
-
-  useEffect(() => {
-    // Automatically turn on microphone if allowed so voice commands work right away
-    if (navigator.mediaDevices?.getUserMedia && !mic) {
-      controls.current.toggleMic?.();
-    }
   }, []);
 
   useEffect(() => {

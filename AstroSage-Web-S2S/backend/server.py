@@ -26,10 +26,13 @@ from services.deepdive_data import get_deep_dive_topics, get_deep_dive_topic
 
 from trivia.bank import TriviaBank
 from trivia.session import TriviaSession
+from trivia.tokens import TokenManager
 from speech_samples import router as speech_samples_router
 
 app = FastAPI(title="AstroSage S2S Backend")
 app.include_router(speech_samples_router)
+
+token_manager = TokenManager()
 
 app.add_middleware(
     CORSMiddleware,
@@ -315,6 +318,46 @@ async def deepdive_speak(request: Request):
                         break
     if not text:
         raise HTTPException(status_code=400, detail="Missing text to synthesize")
+    audio = await tts.generate_audio(text)
+    return Response(content=audio, media_type="audio/wav")
+
+class TokenDispatchRequest(BaseModel):
+    user_name: str
+    association_id: str
+    association_title: str = None
+    email: str = None
+
+@app.post("/api/token/dispatch")
+async def dispatch_token_api(req: TokenDispatchRequest):
+    result = token_manager.dispatch_token_email(
+        user_name=req.user_name,
+        association_id=req.association_id,
+        association_title=req.association_title,
+        recipient_email=req.email or ""
+    )
+    return result
+
+@app.get("/api/token/{token_id}")
+async def get_token_api(token_id: str):
+    token = token_manager.get_token(token_id)
+    if not token:
+        raise HTTPException(status_code=404, detail="Digital token not found")
+    return token
+
+class TokenProclaimRequest(BaseModel):
+    user_name: str
+    association_id: str
+
+@app.post("/api/token/proclaim")
+async def proclaim_token_api(req: TokenProclaimRequest):
+    assoc = token_manager.get_association(req.association_id)
+    title = assoc["title"] if assoc else req.association_id.title()
+    motto = assoc["motto"] if assoc else "Per Aspera Ad Astra"
+    text = (
+        f"Attention observatory and cosmos. Explorer {req.user_name} has officially aligned with the stars. "
+        f"By authority of Fiske Planetarium and CU Boulder Astrophysics, you are formally inducted into {title}. "
+        f"Remember your order's creed: {motto}. Journey ever forward."
+    )
     audio = await tts.generate_audio(text)
     return Response(content=audio, media_type="audio/wav")
 

@@ -146,17 +146,25 @@ function StardustCelebration() {
   return <canvas ref={canvasRef} className="stardust-canvas" aria-hidden="true" />;
 }
 
-export default function TriviaView({ onNavigate }) {
+export default function TriviaView({ onNavigate, explorerName = '', onUpdateExplorerName }) {
   const game = useTrivia();
   const { question: q, result, phase, actions } = game;
   const [advance, setAdvance] = useState(4);
   const heading = useRef(null);
   const nameInputRef = useRef(null);
 
-  // Player Name State - MUST NOT be pre-filled per user constraint
-  const [playerName, setPlayerName] = useState('');
-  const [hasEnteredName, setHasEnteredName] = useState(false);
+  // Player Name State - initialized from global explorerName if set
+  const [playerName, setPlayerName] = useState(explorerName || '');
+  const [hasEnteredName, setHasEnteredName] = useState(() => Boolean(explorerName && explorerName.trim().length > 0));
   const [nameInput, setNameInput] = useState(''); // Strict empty string initial value
+
+  // Keep in sync if global explorerName changes
+  useEffect(() => {
+    if (explorerName && !playerName) {
+      setPlayerName(explorerName);
+      setHasEnteredName(true);
+    }
+  }, [explorerName]);
 
   // Leaderboard & Distinction State
   const [savedResult, setSavedResult] = useState(null);
@@ -233,11 +241,16 @@ export default function TriviaView({ onNavigate }) {
     const clean = nameInput.trim() || 'Stargazer';
     setPlayerName(clean);
     setHasEnteredName(true);
+    onUpdateExplorerName?.(clean);
+    try { localStorage.setItem('astrosage-explorer-name', clean); } catch {}
   };
 
   const handleGuest = () => {
-    setPlayerName('Guest Explorer');
+    const clean = 'Guest Explorer';
+    setPlayerName(clean);
     setHasEnteredName(true);
+    onUpdateExplorerName?.(clean);
+    try { localStorage.setItem('astrosage-explorer-name', clean); } catch {}
   };
 
   const handleChangeName = () => {
@@ -273,17 +286,9 @@ export default function TriviaView({ onNavigate }) {
 
     <section className="trivia-layout centered-trivia-layout" aria-label="Astronomy trivia">
       <div className="trivia-play">
-        {(waiting && !q) ? (
-          <div className="trivia-empty" role="status">
-            <div className="trivia-loading-orb">
-              <Orbit size={32} />
-            </div>
-            <h2>{phase === 'connecting' ? 'Connecting to your planetarium host…' : 'Preparing cosmic question…'}</h2>
-            <p>{game.notice || 'Calibrating cosmic telemetry.'}</p>
-          </div>
-        ) : (!hasEnteredName && phase === 'setup') ? (
+        {(!hasEnteredName) ? (
           /* ===================================================================
-             SCREEN 1: User Name / Callsign Entry Screen (Empty by default)
+             SCREEN 1: User Name / Callsign Entry Screen (Rock solid, no flicker)
              =================================================================== */
           <div className="name-entry-screen" role="region" aria-label="Player Registration">
             <div className="name-entry-card">
@@ -338,6 +343,14 @@ export default function TriviaView({ onNavigate }) {
                 <span>Display format: <strong>&lt;Title&gt; [{nameInput.trim() || 'Your Name'}]</strong></span>
               </div>
             </div>
+          </div>
+        ) : (waiting && !q) ? (
+          <div className="trivia-empty" role="status">
+            <div className="trivia-loading-orb">
+              <Orbit size={32} />
+            </div>
+            <h2>{phase === 'connecting' ? 'Connecting to your planetarium host…' : 'Preparing cosmic question…'}</h2>
+            <p>{game.notice || 'Calibrating cosmic telemetry.'}</p>
           </div>
         ) : phase === 'setup' ? (
           /* ===================================================================
@@ -678,6 +691,13 @@ export default function TriviaView({ onNavigate }) {
                 onClick={() => actions.current.changeMode?.()}
               >
                 <Compass size={16} />Select another domain or level
+              </button>
+              <button
+                className="secondary-action token-claim-btn"
+                onClick={() => onNavigate('sorting')}
+                style={{ borderColor: 'var(--accent-gold, #cfb87c)', color: 'var(--accent-gold, #cfb87c)' }}
+              >
+                <Sparkles size={16} /> Claim Observatory House & Token
               </button>
               <button
                 className="secondary-action"

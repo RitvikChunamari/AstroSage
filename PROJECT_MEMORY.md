@@ -89,9 +89,36 @@ AstroSage is an offline-capable, standalone planetarium and astronomy experience
   - Zero files over 2.3MB are tracked in git (largest tracked file is `silero_vad.onnx` at 2.3MB).
   - All heavy model blobs (>100MB) are excluded via `.gitignore` and retrieved automatically on initial run.
 
+## Digital Token & Celestial Sorting System (November 2026)
+- **Name Entry Flickering & Blank Screen Fix**:
+  - Root cause: `useTrivia` auto-enabled the microphone during initial setup, causing keyboard clatter to register as speech onset (`phase: 'recognizing'`). In `TriviaView.jsx`, name entry was previously gated on `phase === 'setup'`, causing the form to unmount and go blank mid-keystroke.
+  - Fix: Decoupled name entry rendering from WebSocket `phase` fluctuations (`!hasEnteredName` evaluated first and unconditionally). Disabled auto-microphone activation in setup so typing never triggers `recognizing`.
+- **Platform Entry Explorer Identity (`App.jsx`)**:
+  - Global `explorerName` state stored in `localStorage.getItem('astrosage-explorer-name')`.
+  - Prominent Masthead callsign pill (`👤 [Name]`) with 1-click modal editor.
+  - Welcome screen features an initial callsign onboarding prompt for first-time visitors with "Continue as Guest" fallback.
+- **The Celestial Sorting Rite & Observatory Houses**:
+  - 4 distinguished astronomical houses rooted in CU Boulder & Fiske Planetarium astrophysics:
+    - **The Order of the Pulsar** (`pulsar`): Relativistic chronometrists, JILA strontium atomic clocks, neutron stars. (Electric Cyan `#00e5ff` / Pulsar Violet `#7c4dff`).
+    - **The Nebula Concord** (`nebula`): Stellar cradles, spectroscopy, stardust nucleosynthesis, JWST. (Cosmic Rose `#ff4081` / Amber Gold `#ffab40`).
+    - **The Event Horizon Vanguard** (`horizon`): Supermassive black holes, gravitational lensing, singularity physics. (Obsidian Gold `#ffd700` / Accretion Orange `#ff6d00`).
+    - **The Heliosphere Dominion** (`heliosphere`): Solar wind, planetary magnetospheres, LASP deep space missions. (Solar Emerald `#00e676` / Sunflare Gold `#ffd600`).
+  - 4-question interactive Celestial Sorting Rite with keyboard navigation [1–4].
+  - Dramatic alignment ceremony with orbital ring animation and Kokoro-82M neural TTS heraldic proclamation (`/api/token/proclaim`).
+- **Collectible Digital Token & Certificate**:
+  - Swiss editorial certificate with verified unique Token ID (e.g. `FSK-PULS-EFA02C`), official Fiske Planetarium seal, house crest, Latin creed, and academic affiliation.
+  - 1-click Print/Save certificate, copy token ID, and audio proclamation replay.
+- **Strict Privacy Email Dispatching (`/api/token/dispatch`)**:
+  - User can send their digital token certificate to their email address.
+  - **STRICT PRIVACY CONTRACT**: The email address is used purely in transient memory during SMTP transmission and is **NEVER saved in SQLite, logs, cache, or disk**.
+  - Database table `digital_tokens` has ZERO email columns (`token_id`, `user_name`, `association_id`, `association_title`, `created_at`).
+  - Graceful fallback for offline planetarium kiosks with simulated dispatch confirmation.
+
 ## Verification Commands
-- **Full Backend Test Discovery Suite (74 tests)**:
-  `cd AstroSage-Web-S2S/backend && ./venv/bin/python3 -m unittest discover -s tests -p "test_*.py"` (74 passing tests with 0 failures/errors).
+- **Full Backend Test Discovery Suite (79 tests)**:
+  `cd AstroSage-Web-S2S/backend && ./venv/bin/python3 -m unittest discover -s tests -p "test_*.py"` (79 passing tests with 0 failures/errors).
+- **Token System & Privacy Invariant Tests**:
+  `cd AstroSage-Web-S2S/backend && ./venv/bin/python3 -m unittest tests/test_token_system.py` (5 passing tests).
 - **Domain Guardrails & Visual Accuracy Tests**:
   `cd AstroSage-Web-S2S/backend && ./venv/bin/python3 -m unittest tests/test_domain_and_visual_fixes.py tests/test_visual_relevance.py` (Passing tests).
 - **CU Knowledge Unit Tests**:
