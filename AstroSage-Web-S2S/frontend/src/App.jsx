@@ -5,6 +5,7 @@ import TriviaView from './trivia/TriviaView';
 import DeepDiveView from './deepdive/DeepDiveView';
 import CelestialSortingView from './tokens/CelestialSortingView';
 import ErrorBoundary from './components/ErrorBoundary';
+import VoiceNameButton from './components/VoiceNameButton';
 import './trivia/trivia.css';
 import './tokens/tokens.css';
 
@@ -118,6 +119,10 @@ export default function App() {
                 onChange={(e) => setTempCallsign(e.target.value)}
                 maxLength={24}
               />
+              <VoiceNameButton 
+                onVoiceName={(spoken) => setTempCallsign(spoken)} 
+                title="Speak callsign" 
+              />
               <button type="submit" className="callsign-bar-btn">
                 Register <ArrowRight size={13} />
               </button>
@@ -193,16 +198,23 @@ export default function App() {
             updateExplorerName(tempCallsign);
             setShowCallsignModal(false);
           }}>
-            <input
-              type="text"
-              className="modal-input"
-              placeholder="Enter your name or callsign..."
-              value={tempCallsign}
-              onChange={(e) => setTempCallsign(e.target.value)}
-              maxLength={24}
-              autoFocus
-            />
-            <div className="modal-actions">
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <input
+                type="text"
+                className="modal-input"
+                placeholder="Enter your name or callsign..."
+                value={tempCallsign}
+                onChange={(e) => setTempCallsign(e.target.value)}
+                maxLength={24}
+                autoFocus
+                style={{ flex: 1 }}
+              />
+              <VoiceNameButton 
+                onVoiceName={(spoken) => setTempCallsign(spoken)} 
+                title="Speak callsign" 
+              />
+            </div>
+            <div className="modal-actions" style={{ marginTop: '12px' }}>
               <button type="submit" className="swiss-btn-primary" style={{ padding: '8px 16px' }}>
                 Save Callsign
               </button>

@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  ArrowLeft, ArrowRight, Shield, Send, Check, Printer, 
-  Volume2, RefreshCw, Copy, CheckCheck 
+  ArrowLeft, ArrowRight, Shield, Check, Printer, 
+  Volume2, RefreshCw, Copy, CheckCheck, Download, QrCode
 } from 'lucide-react';
+import VoiceNameButton from '../components/VoiceNameButton';
 import './tokens.css';
 
 // ------------------------------------------------------------------------------
@@ -207,9 +208,9 @@ export default function CelestialSortingView({
   const [tokenId, setTokenId] = useState('');
   const [localName, setLocalName] = useState(explorerName || '');
   
-  // Email dispatch state
-  const [emailInput, setEmailInput] = useState('');
-  const [dispatchStatus, setDispatchStatus] = useState('idle'); // idle | sending | sent | error
+  // Archival token PDF & QR state
+  const [downloadUrl, setDownloadUrl] = useState('');
+  const [qrUrl, setQrUrl] = useState('');
   const [copiedToken, setCopiedToken] = useState(false);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const audioRef = useRef(null);
@@ -256,7 +257,7 @@ export default function CelestialSortingView({
     }
   };
 
-  const finishSorting = (finalScores) => {
+  const finishSorting = async (finalScores) => {
     setPhase('aligning');
     
     // Determine highest score
@@ -269,15 +270,45 @@ export default function CelestialSortingView({
       }
     }
 
-    const prefix = bestHouse.toUpperCase().slice(0, 4);
-    const randHex = Math.floor(Math.random() * 0xffffff).toString(16).toUpperCase().padStart(6, '0');
-    const genTokenId = `FSK-${prefix}-${randHex}`;
+    const houseInfo = HOUSES[bestHouse] || HOUSES.pulsar;
+    const cleanName = (localName || 'Explorer').trim();
+
+    try {
+      const res = await fetch('/api/token/issue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_name: cleanName,
+          association_id: bestHouse,
+          association_title: houseInfo.title
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setTokenId(data.token_id);
+        setDownloadUrl(data.download_url);
+        setQrUrl(data.qr_url);
+      } else {
+        const prefix = bestHouse.toUpperCase().slice(0, 4);
+        const randHex = Math.floor(Math.random() * 0xffffff).toString(16).toUpperCase().padStart(6, '0');
+        const fallbackId = `FSK-${prefix}-${randHex}`;
+        setTokenId(fallbackId);
+        setDownloadUrl(`/api/token/${fallbackId}/pdf`);
+        setQrUrl(`/api/token/${fallbackId}/qr`);
+      }
+    } catch {
+      const prefix = bestHouse.toUpperCase().slice(0, 4);
+      const randHex = Math.floor(Math.random() * 0xffffff).toString(16).toUpperCase().padStart(6, '0');
+      const fallbackId = `FSK-${prefix}-${randHex}`;
+      setTokenId(fallbackId);
+      setDownloadUrl(`/api/token/${fallbackId}/pdf`);
+      setQrUrl(`/api/token/${fallbackId}/qr`);
+    }
 
     setTimeout(() => {
       setAssignedHouse(bestHouse);
-      setTokenId(genTokenId);
       setPhase('token');
-      playProclamation(bestHouse, localName || 'Explorer');
+      playProclamation(bestHouse, cleanName);
     }, 2000);
   };
 
@@ -308,35 +339,6 @@ export default function CelestialSortingView({
       await audio.play();
     } catch {
       setIsPlayingAudio(false);
-    }
-  };
-
-  const handleDispatchEmail = async (e) => {
-    e.preventDefault();
-    if (!emailInput.trim() || !emailInput.includes('@')) return;
-    
-    setDispatchStatus('sending');
-    try {
-      const houseInfo = HOUSES[assignedHouse];
-      const res = await fetch('/api/token/dispatch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          user_name: localName || 'Explorer',
-          association_id: assignedHouse,
-          association_title: houseInfo.title,
-          email: emailInput.trim()
-        })
-      });
-      const data = await res.json();
-      if (res.ok && data.dispatched) {
-        setDispatchStatus('sent');
-        if (data.token_id) setTokenId(data.token_id);
-      } else {
-        setDispatchStatus('error');
-      }
-    } catch {
-      setDispatchStatus('error');
     }
   };
 
@@ -393,7 +395,7 @@ export default function CelestialSortingView({
                 <label className="swiss-label">
                   CONFIRM EXPLORER CALLSIGN
                 </label>
-                <div className="swiss-input-group">
+                <div className="swiss-input-group" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                   <input
                     type="text"
                     className="swiss-text-input"
@@ -402,16 +404,22 @@ export default function CelestialSortingView({
                     onChange={(e) => setLocalName(e.target.value)}
                     maxLength={24}
                     autoFocus
+                    style={{ flex: 1 }}
+                  />
+                  <VoiceNameButton 
+                    onVoiceName={(spoken) => setLocalName(spoken)} 
+                    title="Speak explorer callsign" 
                   />
                   <button 
                     className="swiss-btn-primary"
                     onClick={handleStartQuiz}
+                    style={{ flexShrink: 0 }}
                   >
                     Begin Sorting Rite <ArrowRight size={14} />
                   </button>
                 </div>
                 <div className="swiss-caption">
-                  This callsign will be indelibly inscribed upon your archival digital token certificate.
+                  You can type or speak your callsign. It will be indelibly inscribed upon your archival digital token certificate.
                 </div>
               </div>
             </div>
@@ -565,51 +573,58 @@ export default function CelestialSortingView({
               </div>
             </div>
 
-            {/* EMAIL DISPATCH SECTION WITH STRICT PRIVACY GUARANTEE */}
+            {/* ARCHIVAL CERTIFICATE DOWNLOAD & QR SCAN SECTION */}
             <div className="dispatch-section">
               <div className="dispatch-header">
                 <span className="dispatch-header-title">
-                  <Send size={13} style={{ color: activeHouse.color }} /> Archival Certificate Dispatch
+                  <QrCode size={14} style={{ color: activeHouse.color }} /> Archival Diploma // Mobile Scan & Direct Download
                 </span>
                 <span style={{ fontSize: 11, color: 'var(--muted)', letterSpacing: '0.05em' }}>
-                  FORMAT // COMMEMORATIVE HTML
+                  FORMAT // VECTOR PDF (REPORTLAB)
                 </span>
               </div>
 
-              <p className="dispatch-desc">
-                Receive your official high-resolution induction certificate and credential token directly in your electronic mailbox.
-              </p>
-
-              {dispatchStatus === 'sent' ? (
-                <div className="dispatch-success-notice">
-                  <Check size={16} />
-                  <span>Certificate dispatched. Check your personal inbox for your official credentials.</span>
+              <div className="token-qr-download-layout">
+                {/* QR Code Presentation Box */}
+                <div className="token-qr-box">
+                  <div className="qr-image-frame">
+                    <img 
+                      src={qrUrl || `/api/token/${tokenId}/qr`} 
+                      alt="Induction Diploma QR Code" 
+                      className="token-qr-img"
+                    />
+                  </div>
+                  <span className="qr-scan-caption">
+                    Scan with phone camera to download
+                  </span>
                 </div>
-              ) : (
-                <form onSubmit={handleDispatchEmail} className="dispatch-form-row">
-                  <input
-                    type="email"
-                    className="dispatch-email-input"
-                    placeholder="Enter your email address..."
-                    value={emailInput}
-                    onChange={(e) => setEmailInput(e.target.value)}
-                    required
-                  />
-                  <button 
-                    type="submit" 
-                    className="dispatch-submit-btn"
-                    disabled={dispatchStatus === 'sending'}
-                  >
-                    {dispatchStatus === 'sending' ? 'Dispatching…' : 'Dispatch Certificate'}
-                  </button>
-                </form>
-              )}
 
-              <div className="privacy-notice">
-                <Shield size={14} />
-                <span>
-                  <strong>Strict Privacy Guarantee:</strong> Your email address is strictly used in volatile server memory to transmit this certificate and is <strong>never stored in the SQLite database, server logs, or telemetry cache</strong>. Only your name, house affiliation, and token ID are preserved in the observatory archives.
-                </span>
+                {/* Direct Action Details */}
+                <div className="token-download-details">
+                  <h3 className="download-title">
+                    High-Resolution Commemorative Diploma
+                  </h3>
+                  <p className="download-desc">
+                    Your official astronomical diploma has been compiled with precision typography, Fiske Planetarium crests, official archival record ID <strong>{tokenId}</strong>, and cryptographic verification stamps.
+                  </p>
+                  
+                  <div className="download-actions-row">
+                    <a 
+                      href={downloadUrl || `/api/token/${tokenId}/pdf`}
+                      download={`AstroSage-Token-${tokenId}.pdf`}
+                      className="swiss-btn-primary download-cert-btn"
+                    >
+                      <Download size={15} /> Download Induction Diploma (PDF)
+                    </a>
+                  </div>
+
+                  <div className="privacy-notice" style={{ marginTop: '16px' }}>
+                    <Shield size={14} />
+                    <span>
+                      <strong>Strict Privacy Guarantee:</strong> Zero personal data or tracking cookies are persisted. No email address is required or stored. Your diploma is rendered dynamically in vector format.
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
 

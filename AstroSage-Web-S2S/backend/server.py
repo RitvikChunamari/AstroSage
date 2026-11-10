@@ -321,6 +321,66 @@ async def deepdive_speak(request: Request):
     audio = await tts.generate_audio(text)
     return Response(content=audio, media_type="audio/wav")
 
+class TokenIssueRequest(BaseModel):
+    user_name: str
+    association_id: str
+    association_title: str = None
+
+@app.post("/api/token/issue")
+async def issue_token_api(req: TokenIssueRequest, request: Request):
+    token = token_manager.issue_token(
+        user_name=req.user_name,
+        association_id=req.association_id,
+        association_title=req.association_title
+    )
+    token_id = token["token_id"]
+    base_url = str(request.base_url).rstrip("/")
+    download_url = f"{base_url}/api/token/{token_id}/pdf"
+    qr_url = f"{base_url}/api/token/{token_id}/qr"
+    
+    return {
+        "status": "issued",
+        "token_id": token_id,
+        "user_name": token["user_name"],
+        "association_id": token["association_id"],
+        "association_title": token["association_title"],
+        "created_at": token["created_at"],
+        "download_url": download_url,
+        "qr_url": qr_url,
+        "details": token.get("details", {})
+    }
+
+@app.get("/api/token/{token_id}/pdf")
+async def download_token_pdf_api(token_id: str, request: Request):
+    token = token_manager.get_token(token_id)
+    if not token:
+        raise HTTPException(status_code=404, detail="Digital token not found")
+    
+    base_url = str(request.base_url).rstrip("/")
+    download_url = f"{base_url}/api/token/{token_id}/pdf"
+    pdf_bytes = token_manager.generate_token_pdf(token, download_url=download_url)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="AstroSage-Token-{token_id}.pdf"'
+        }
+    )
+
+@app.get("/api/token/{token_id}/qr")
+async def get_token_qr_api(token_id: str, request: Request):
+    token = token_manager.get_token(token_id)
+    if not token:
+        raise HTTPException(status_code=404, detail="Digital token not found")
+    
+    # Provide mobile-reachable LAN IP for camera scan
+    lan_ip = token_manager.get_lan_ip()
+    port = request.url.port or 8000
+    mobile_download_url = f"http://{lan_ip}:{port}/api/token/{token_id}/pdf"
+    
+    qr_bytes = token_manager.generate_token_qr(token_id, download_url=mobile_download_url)
+    return Response(content=qr_bytes, media_type="image/png")
+
 class TokenDispatchRequest(BaseModel):
     user_name: str
     association_id: str
@@ -370,6 +430,8 @@ if os.path.exists(frontend_dist):
 
     @app.api_route("/{full_path:path}", methods=["GET", "HEAD"])
     async def serve_spa(full_path: str):
+        if full_path.startswith("api/") or full_path == "api":
+            raise HTTPException(status_code=404, detail="API route not found")
         file_path = os.path.join(frontend_dist, full_path)
         if full_path and os.path.exists(file_path) and os.path.isfile(file_path):
             return FileResponse(file_path)

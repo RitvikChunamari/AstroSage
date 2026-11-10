@@ -118,5 +118,54 @@ class TokenSystemTests(unittest.TestCase):
         self.assertEqual(resp.headers["content-type"], "audio/wav")
         self.assertTrue(len(resp.content) > 100)
 
+    def test_generate_token_pdf(self):
+        from trivia.tokens import TokenManager
+        manager = TokenManager(directory=self.tmpdir.name)
+        token = manager.issue_token("Carl Sagan", "pulsar", "The Order of the Pulsar")
+        pdf_bytes = manager.generate_token_pdf(token["token_id"])
+        self.assertIsInstance(pdf_bytes, bytes)
+        self.assertTrue(pdf_bytes.startswith(b"%PDF-"))
+        self.assertGreater(len(pdf_bytes), 1000)
+
+    def test_generate_token_qr(self):
+        from trivia.tokens import TokenManager
+        manager = TokenManager(directory=self.tmpdir.name)
+        token = manager.issue_token("Vera Rubin", "horizon", "The Event Horizon Vanguard")
+        qr_bytes = manager.generate_token_qr(token["token_id"])
+        self.assertIsInstance(qr_bytes, bytes)
+        # PNG signature
+        self.assertTrue(qr_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertGreater(len(qr_bytes), 500)
+
+    def test_issue_pdf_and_qr_api_routes(self):
+        from server import app
+        client = TestClient(app)
+        
+        # Issue token without email
+        resp = client.post("/api/token/issue", json={
+            "user_name": "Dr. Katherine Johnson",
+            "association_id": "heliosphere",
+            "association_title": "The Heliosphere Dominion"
+        })
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        token_id = data["token_id"]
+        self.assertTrue(token_id.startswith("FSK-"))
+        self.assertIn("download_url", data)
+        self.assertIn("qr_url", data)
+
+        # Download PDF
+        pdf_resp = client.get(f"/api/token/{token_id}/pdf")
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertEqual(pdf_resp.headers["content-type"], "application/pdf")
+        self.assertTrue(pdf_resp.content.startswith(b"%PDF-"))
+        self.assertIn("attachment", pdf_resp.headers.get("content-disposition", ""))
+
+        # Fetch QR code
+        qr_resp = client.get(f"/api/token/{token_id}/qr")
+        self.assertEqual(qr_resp.status_code, 200)
+        self.assertEqual(qr_resp.headers["content-type"], "image/png")
+        self.assertTrue(qr_resp.content.startswith(b"\x89PNG\r\n\x1a\n"))
+
 if __name__ == '__main__':
     unittest.main()

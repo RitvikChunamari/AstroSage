@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, X, Mic, MicOff, Pause, Play, Volume2, Zap, RotateCcw, Compass, Sparkles, User, Trophy, Award, RefreshCw, Orbit } from 'lucide-react';
 import useTrivia from './useTrivia';
 import { generateUniqueAstroTitle, getLeaderboard, saveLeaderboardEntry } from './leaderboard';
+import VoiceNameButton from '../components/VoiceNameButton';
 
 export const TRIVIA_MODES = [
   {
@@ -316,6 +317,10 @@ export default function TriviaView({ onNavigate, explorerName = '', onUpdateExpl
                     maxLength={24}
                     autoFocus
                     aria-label="Your name"
+                  />
+                  <VoiceNameButton 
+                    onVoiceName={(spoken) => setNameInput(spoken)} 
+                    title="Speak your name" 
                   />
                   {nameInput.trim().length > 0 && (
                     <button

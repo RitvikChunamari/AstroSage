@@ -177,3 +177,23 @@ AstroSage is an offline-capable, standalone planetarium and astronomy experience
   2. Trivia Callsign + 4 Domains & 4 Difficulties + Question answering & scoring (0 errors)
   3. Deep Dive Catalog + Topic detail + Spectral bands + Dossier/Lab (0 errors)
   4. Interactive AI Observatory + S2S WebSocket connection (0 errors)
+
+## Digital Token System: QR Code, ReportLab PDF & Voice Input (November 2026)
+- **Email Collection Completely Scrapped**:
+  - Removed all email inputs, state, and forms from Celestial Sorting.
+  - Strict zero-storage privacy guarantee maintained: only token ID, explorer name, association ID/title, and timestamp are stored in SQLite (`digital_tokens`).
+- **QR Code & Vector PDF Download**:
+  - `POST /api/token/issue`: Issues token record and returns `token_id`, `download_url`, `qr_url`.
+  - `GET /api/token/{id}/pdf`: Returns dynamically generated ReportLab PDF in landscape Letter format (792x612pt), styled according to the Swiss Editorial design system (obsidian `#101417`, hairline rules `#343D42`, amber `#E5B77B` corner registration brackets, Fiske Planetarium crests, official archival record ID, and embedded verification QR code).
+  - `GET /api/token/{id}/qr`: Returns high-contrast PNG QR code with mobile camera resolution to local LAN IP for seamless phone download on local Wi-Fi.
+  - UI provides an instant direct "Download Induction Diploma (PDF)" button and framed QR code.
+- **Voice Name Entry (`useVoiceInput.js` & `VoiceNameButton.jsx`)**:
+  - Added microphone button for speech transcription across:
+    1. Home Screen Welcome Callsign bar & Masthead Callsign modal (`App.jsx`).
+    2. Trivia Name Entry Screen (`TriviaView.jsx`).
+    3. Celestial Sorting Callsign Confirmation (`CelestialSortingView.jsx`).
+  - Automatically title-cases and trims speech input with active visual feedback (`listening` pulse).
+- **Comprehensive Quality Assurance**:
+  - 82 passing backend unit tests (`python3 -m unittest discover tests`).
+  - Playwright E2E tests verified across all 4 modes (Home, Sorting, Trivia, Deep Dive) with 0 console errors.
+  - Production build compiled and synchronized to `/Users/ritvik/Applications/AstroSage.app`.

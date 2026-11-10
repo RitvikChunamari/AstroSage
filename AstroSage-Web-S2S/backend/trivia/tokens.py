@@ -3,9 +3,17 @@ import time
 import sqlite3
 import secrets
 import smtplib
+import socket
+import io
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Dict, Any, Optional
+
+import qrcode
+from reportlab.lib.pagesizes import letter, landscape
+from reportlab.pdfgen import canvas
+from reportlab.lib.colors import HexColor
+from reportlab.lib.utils import ImageReader
 
 ASSOCIATIONS = {
     "pulsar": {
@@ -52,16 +60,17 @@ ASSOCIATIONS = {
 
 class TokenManager:
     def __init__(self, directory: Optional[str] = None):
-        root = Path(directory or os.getenv('ASTROSAGE_DATA_DIR', Path(__file__).resolve().parents[1] / 'cache'))
-        root.mkdir(parents=True, exist_ok=True)
-        self.db_path = root / 'trivia.sqlite3'
+        self.explicit_directory = directory
         self._init_db()
 
-    def _get_connection(self) -> sqlite3.Connection:
-        return sqlite3.connect(self.db_path, check_same_thread=False)
+    @property
+    def db_path(self) -> Path:
+        root = Path(self.explicit_directory or os.getenv('ASTROSAGE_DATA_DIR', Path(__file__).resolve().parents[1] / 'cache'))
+        root.mkdir(parents=True, exist_ok=True)
+        return root / 'trivia.sqlite3'
 
     def _init_db(self):
-        conn = self._get_connection()
+        conn = sqlite3.connect(self.db_path, check_same_thread=False)
         try:
             # STRICT PRIVACY: This table stores only name, association, and token ID.
             # NO email address column is created or allowed.
@@ -77,6 +86,10 @@ class TokenManager:
             conn.commit()
         finally:
             conn.close()
+
+    def _get_connection(self) -> sqlite3.Connection:
+        self._init_db()
+        return sqlite3.connect(self.db_path, check_same_thread=False)
 
     def get_association(self, association_id: str) -> Dict[str, Any]:
         return ASSOCIATIONS.get(association_id, ASSOCIATIONS.get("pulsar"))
@@ -130,6 +143,177 @@ class TokenManager:
             }
         finally:
             conn.close()
+
+    def get_lan_ip(self) -> str:
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+            s.close()
+            return ip
+        except Exception:
+            return "127.0.0.1"
+
+    def generate_token_qr(self, token_id: str, download_url: Optional[str] = None) -> bytes:
+        target_url = download_url
+        if not target_url:
+            lan_ip = self.get_lan_ip()
+            port = os.getenv("PORT", "8000")
+            target_url = f"http://{lan_ip}:{port}/api/token/{token_id}/pdf"
+
+        qr = qrcode.QRCode(
+            version=1,
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=10,
+            border=2,
+        )
+        qr.add_data(target_url)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="#101417", back_color="#ffffff")
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+
+    def generate_token_pdf(self, token_id_or_data: Any, download_url: Optional[str] = None) -> bytes:
+        if isinstance(token_id_or_data, dict):
+            token = token_id_or_data
+            token_id = token.get("token_id", "FSK-OBS-UNKNOWN")
+        else:
+            token_id = str(token_id_or_data)
+            token = self.get_token(token_id)
+            if not token:
+                token = {
+                    "token_id": token_id,
+                    "user_name": "Explorer",
+                    "association_id": "pulsar",
+                    "association_title": "The Order of the Pulsar",
+                    "created_at": time.time(),
+                    "details": ASSOCIATIONS["pulsar"]
+                }
+
+        user_name = token.get("user_name") or "Explorer"
+        assoc_id = token.get("association_id", "pulsar")
+        assoc = token.get("details") or ASSOCIATIONS.get(assoc_id, ASSOCIATIONS["pulsar"])
+        created_at = token.get("created_at", time.time())
+        date_str = time.strftime("%B %d, %Y", time.gmtime(created_at))
+
+        buffer = io.BytesIO()
+        c = canvas.Canvas(buffer, pagesize=landscape(letter))
+        width, height = landscape(letter)
+
+        # 1. Background (Deep obsidian / charcoal #101417)
+        c.setFillColor(HexColor('#101417'))
+        c.rect(0, 0, width, height, stroke=0, fill=1)
+
+        # 2. Precision Architectural Hairline Borders
+        c.setStrokeColor(HexColor('#343D42'))
+        c.setLineWidth(1)
+        c.rect(28, 28, width - 56, height - 56, stroke=1, fill=0)
+
+        c.setStrokeColor(HexColor('#222B35'))
+        c.setLineWidth(0.5)
+        c.rect(34, 34, width - 68, height - 68, stroke=1, fill=0)
+
+        # 3. Corner Registration Brackets in AstroSage Amber (#E5B77B)
+        c.setStrokeColor(HexColor('#E5B77B'))
+        c.setLineWidth(1.5)
+        for (cx, cy) in [(34, 34), (width - 34, 34), (34, height - 34), (width - 34, height - 34)]:
+            dx = 14 if cx == 34 else -14
+            dy = 14 if cy == 34 else -14
+            c.line(cx, cy, cx + dx, cy)
+            c.line(cx, cy, cx, cy + dy)
+
+        # 4. Masthead & Fiske Planetarium Header
+        c.setFillColor(HexColor('#8E9BA8'))
+        c.setFont('Helvetica-Bold', 8)
+        c.drawCentredString(width / 2.0, height - 56, 'FISKE PLANETARIUM   ·   UNIVERSITY OF COLORADO BOULDER   ·   ASTROSAGE ARCHIVES')
+
+        c.setStrokeColor(HexColor('#343D42'))
+        c.setLineWidth(0.75)
+        c.line(50, height - 68, width - 50, height - 68)
+
+        c.setFillColor(HexColor('#F0EEE7'))
+        c.setFont('Helvetica-Bold', 26)
+        c.drawCentredString(width / 2.0, height - 104, 'CELESTIAL INDUCTION CERTIFICATE')
+
+        c.setFillColor(HexColor('#E5B77B'))
+        c.setFont('Helvetica-Bold', 9)
+        c.drawCentredString(width / 2.0, height - 122, 'PERPETUAL CITATION OF ASTRONOMICAL ATTAINMENT')
+
+        # 5. Explorer Recognition
+        c.setFillColor(HexColor('#8E9BA8'))
+        c.setFont('Helvetica-Bold', 9)
+        c.drawCentredString(width / 2.0, height - 165, 'THIS DIPLOMA IS CONFERRED UPON EXPLORER')
+
+        c.setFillColor(HexColor('#FFFFFF'))
+        c.setFont('Helvetica-Bold', 28)
+        c.drawCentredString(width / 2.0, height - 200, user_name)
+
+        c.setStrokeColor(HexColor('#E5B77B'))
+        c.setLineWidth(1)
+        c.line(width / 2.0 - 150, height - 208, width / 2.0 + 150, height - 208)
+
+        # 6. Explanatory Statement
+        c.setFillColor(HexColor('#A1AAAE'))
+        c.setFont('Helvetica', 10)
+        c.drawCentredString(width / 2.0, height - 232, 'having completed deep astronomical inquiry into planetary motion, relativistic dynamics,')
+        c.drawCentredString(width / 2.0, height - 248, 'and observational science, and is formally inducted into the sovereign cosmic order:')
+
+        # 7. Order Affiliation Frame
+        box_y = height - 370
+        c.setFillColor(HexColor('#171E23'))
+        c.setStrokeColor(HexColor('#343D42'))
+        c.setLineWidth(1)
+        c.rect(50, box_y, width - 100, 105, stroke=1, fill=1)
+
+        assoc_hex = assoc.get('color', '#E5B77B')
+        if not assoc_hex.startswith('#'):
+            assoc_hex = '#E5B77B'
+        c.setFillColor(HexColor(assoc_hex))
+        c.rect(50, box_y + 102, width - 100, 3, stroke=0, fill=1)
+
+        c.setFillColor(HexColor(assoc_hex))
+        c.setFont('Helvetica-Bold', 20)
+        c.drawCentredString(width / 2.0, box_y + 70, assoc['title'].upper())
+
+        c.setFillColor(HexColor('#F0EEE7'))
+        c.setFont('Helvetica-Oblique', 11)
+        c.drawCentredString(width / 2.0, box_y + 48, f'“{assoc["motto"]}”')
+
+        c.setFillColor(HexColor('#8E9BA8'))
+        c.setFont('Helvetica', 9)
+        c.drawCentredString(width / 2.0, box_y + 24, f'Domain: {assoc["domain"]}')
+
+        # 8. Archival Metadata (Left)
+        c.setFillColor(HexColor('#8E9BA8'))
+        c.setFont('Helvetica-Bold', 8)
+        c.drawString(55, 125, 'OFFICIAL RECORD ID')
+        c.setFillColor(HexColor('#E5B77B'))
+        c.setFont('Courier-Bold', 14)
+        c.drawString(55, 108, token_id)
+
+        c.setFillColor(HexColor('#8E9BA8'))
+        c.setFont('Helvetica-Bold', 8)
+        c.drawString(55, 85, 'CONFERRED')
+        c.setFillColor(HexColor('#F0EEE7'))
+        c.setFont('Helvetica', 10)
+        c.drawString(55, 70, date_str)
+
+        c.setFillColor(HexColor('#5D666B'))
+        c.setFont('Helvetica', 8)
+        c.drawString(55, 48, 'Zero-Knowledge Archival Record · Verified Autonomous Dispatch · No Storage')
+
+        # 9. Embedded Verification QR Code (Right)
+        qr_bytes = self.generate_token_qr(token_id, download_url=download_url)
+        qr_reader = ImageReader(io.BytesIO(qr_bytes))
+        c.drawImage(qr_reader, width - 145, 50, width=80, height=80)
+
+        c.setFillColor(HexColor('#8E9BA8'))
+        c.setFont('Helvetica-Bold', 7)
+        c.drawCentredString(width - 105, 40, 'SCAN TO VERIFY')
+
+        c.save()
+        return buffer.getvalue()
 
     def dispatch_token_email(
         self,
