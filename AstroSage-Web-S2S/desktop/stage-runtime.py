@@ -10,14 +10,20 @@ def copytree(src,dest):
     shutil.copytree(src,dest,symlinks=False,ignore=shutil.ignore_patterns('__pycache__','.DS_Store'))
 source_python=Path('/Library/Frameworks/Python.framework/Versions/3.14')
 python=OUT/'python'
+venv_site=ROOT/'backend/venv/lib/python3.14/site-packages'
+target_site=python/'lib/python3.14/site-packages'
 if not python.exists():
     python.mkdir()
     shutil.copy2(source_python/'Python',python/'Python')
     (python/'bin').mkdir()
     shutil.copy2(source_python/'bin/python3.14',python/'bin/python3.14')
     copytree(source_python/'lib',python/'lib')
-    shutil.rmtree(python/'lib/python3.14/site-packages')
-    copytree(ROOT/'backend/venv/lib/python3.14/site-packages',python/'lib/python3.14/site-packages')
+    shutil.rmtree(target_site)
+    copytree(venv_site,target_site)
+else:
+    if target_site.exists():
+        shutil.rmtree(target_site)
+    copytree(venv_site,target_site)
 
 copytree(source_python/'Resources/Python.app',python/'Resources/Python.app')
 # Relocate every non-system Python dependency and re-sign edited Mach-O files.
@@ -48,12 +54,17 @@ print('Audited Mach-O files:',count,'external:',external,flush=True)
 if external:raise RuntimeError('Unbundled native dependencies')
 # Package current source only, never developer conversation caches or work files.
 backend=OUT/'backend';backend.mkdir(exist_ok=True)
+for stale_py in backend.glob('*.py'): stale_py.unlink()
 for file in (ROOT/'backend').glob('*.py'):shutil.copy2(file,backend/file.name)
 for name in ['services','visuals','models','tools','trivia']:
-    shutil.copytree(ROOT/'backend'/name,backend/name,dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__'))
+    if (backend/name).exists(): shutil.rmtree(backend/name)
+    shutil.copytree(ROOT/'backend'/name,backend/name,ignore=shutil.ignore_patterns('__pycache__','.DS_Store'))
+for stale_dir in ['tests']:
+    if (backend/stale_dir).exists(): shutil.rmtree(backend/stale_dir)
 for name in ['kokoro-v1.0.onnx','voices-v1.0.bin']:
     if not (backend/name).exists():shutil.copy2(ROOT/'backend'/name,backend/name)
-shutil.copytree(ROOT/'frontend/dist',OUT/'frontend',dirs_exist_ok=True)
+if (OUT/'frontend').exists(): shutil.rmtree(OUT/'frontend')
+shutil.copytree(ROOT/'frontend/dist',OUT/'frontend')
 # Copy the exact Ollama model manifest and its referenced blobs only.
 models=Path.home()/'.ollama/models'
 manifest_rel=Path('manifests/registry.ollama.ai/library/astrosage/8b')
