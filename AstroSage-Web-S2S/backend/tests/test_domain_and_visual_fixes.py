@@ -62,5 +62,47 @@ class TestDomainAndVisualFixes(unittest.TestCase):
         easy_visual_qs = [q for q in qs if q.get("difficulty") == "easy" and q.get("visual_url")]
         self.assertGreaterEqual(len(easy_visual_qs), 5, "Easy mode must include visual image questions for kids")
 
+    def test_easy_and_medium_age_calibration_and_unique_local_visuals(self):
+        qs = questions()
+        easy_qs = [q for q in qs if q.get("difficulty") == "easy"]
+        medium_qs = [q for q in qs if q.get("difficulty") == "medium"]
+        easy_vis = [q for q in easy_qs if q.get("visual_url")]
+        self.assertGreaterEqual(len(easy_vis), 10, "Kids (5+) Stargazer tier should have at least 10 visual observation questions")
+
+        urls_by_concept = {q["concept"]: q["visual_url"] for q in easy_vis}
+        self.assertNotEqual(urls_by_concept.get("easy-vis-sun"), urls_by_concept.get("easy-vis-earth"))
+        for cid, url in urls_by_concept.items():
+            self.assertTrue(url.startswith("/images/"), f"{cid} must use offline /images/ asset, got {url}")
+
+        # Stargazer (5+) questions must stay concrete and kid-friendly without abstract/middle-school jargon
+        easy_forbidden = (
+            "olbers", "particle horizon", "relic", "microwave", "barred spiral",
+            "regolith", "grams per cubic centimeter", "ionization", "ionizing",
+            "spectrograph", "doctoral", "antimatter", "baryon", "friedmann",
+            "exosphere", "trapezium", "cyclonic", "anticyclonic", "circumstellar",
+            "nucleosynthesis", "tidal flexing", "cosmic web", "parallax", "supergiant",
+            "farther apart", "stretching", "space itself", "light-year", "light year",
+            "billion", "million", "proxima", "sirius", "supernova", "nebula",
+            "galaxy cluster", "axial", "greenhouse", "weightless", "orbit", "classify",
+        )
+        for q in easy_qs:
+            q_text = q["question"].lower()
+            opts_text = " ".join(q["options"]).lower()
+            combined = f"{q_text} {opts_text}"
+            self.assertLessEqual(len(q["question"]), 125, f"Easy (5+) question too long/wordy: {q['concept']}")
+            for term in easy_forbidden:
+                self.assertNotIn(term, combined, f"Age-5+ easy question {q['concept']} contains advanced term '{term}'")
+
+        # Astronomer (13+) medium questions must not contain grad/PhD quantum cosmology or Planck-era fine tuning
+        medium_forbidden = (
+            "many-worlds", "wave function", "planck", "baryogenesis", "antiparticles",
+            "neutrino background", "10^60", "cosmic scale factor", "anthropic principle",
+            "21-cm", "21-centimeter", "decoher",
+        )
+        for q in medium_qs:
+            combined = f"{q['question']} {' '.join(q['options'])}".lower()
+            for term in medium_forbidden:
+                self.assertNotIn(term, combined, f"Age-13+ medium question {q['concept']} contains grad-level term '{term}'")
+
 if __name__ == '__main__':
     unittest.main()

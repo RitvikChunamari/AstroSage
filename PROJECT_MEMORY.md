@@ -60,15 +60,15 @@ AstroSage is an offline-capable, standalone planetarium and astronomy experience
 - **Round Composition**:
   - Every 6-question round randomly features 1 guaranteed CU Boulder astrophysics question (`cu_slot = random.randint(1, 6)`).
 
-## Speech Interruption & Voice Barge-in Architecture
-- **Interactive AI Barge-in**:
-  - The Web Audio `ScriptProcessor` / `ForegroundGate` continuously monitors microphone input even while the AI assistant is actively speaking (`SPEAKING`, `SPEAKING_TAIL`, `isPlayingAudioRef.current`) or generating (`PROCESSING`).
-  - Upon detecting speech onset (`evidence.onset` exceeding 160ms energy threshold with echo cancellation), the system triggers immediate barge-in:
-    - Audio playback is halted instantly via `currentAudioRef.pause()`, clearing all pending audio turn chunks and queues.
-    - An immediate `{"type": "interrupt"}` message is sent to the backend.
-    - State switches directly to `RECORDING` (`setAppState('RECORDING')`) with notice `"Listening to your question…"`, capturing the user's speech seamlessly.
-  - The backend (`server.py`) cancels any in-flight task upon receiving `{"type": "interrupt"}` or new incoming audio bytes, halts LLM generation and Kokoro synthesis, and acknowledges `{"type": "interrupted"}` before processing the user's new question.
-  - The Stop button (`AcousticDock`) provides manual one-click speech cancellation and immediately primes the microphone in `LISTENING` mode.
+## Speech & Half-Duplex Turn-Taking Architecture
+- **Streaming Neural VAD (`StreamingSileroVAD`, `AudioWorklet`, & Post-Reply Auto-Listening)**:
+  - **Voice interruption disabled by default (November 2026)**: Automatic microphone barge-in was removed in favor of reliable half-duplex turn-taking. While AstroSage is thinking (`PROCESSING`) or speaking (`SPEAKING`, `SPEAKING_TAIL`), mic streaming is muted client-side (`canAcceptSpeechTrigger`) and `StreamingSileroVAD(allow_barge_in=False)` ignores incoming mic audio and clears uncommitted buffers. Explicit manual **Stop** (`{"type": "interrupt"}`) remains available as a UI button.
+  - **Automatic post-reply listening**: Once AI playback drains (`PLAYBACK_ENDED` / `audio_done`), the client enforces a `300ms` post-playback echo guard, notifies `/ws` (`playback_state: false`), resets Silero VAD state cleanly, and automatically returns to `LISTENING` for the next spoken question.
+  - **Audio capture (`frontend/public/audio/pcm-worklet.js`, `frontend/src/audio/pcm.js`)**: Streams `16kHz` mono `Int16` PCM in `512`-sample (`32ms`) frames via `AudioWorkletNode` (with `ScriptProcessorNode` fallback), `autoGainControl: false`, `echoCancellation: true`, and `noiseSuppression: true`.
+  - **Turn state machine (`frontend/src/audio/turnState.js`, `InteractiveAI.jsx`, `server.py`, `AcousticDock.jsx`, `DeepDiveView.jsx`)**:
+    - Monotonic `turn_id` fencing and `acceptingAudio` tracking prevent stale/post-Stop chunks or late events from clobbering `RECORDING` or `LISTENING`.
+    - `AcousticDock.jsx` renders **"Done / Send now"** (`commit_turn`) during active automatic recording.
+    - `DeepDiveView.jsx` mirrors half-duplex `/ws` streaming PCM + post-playback auto-listening cleanly.
 
 ## Resilient Trivia WebSocket Session & Auto-Reconnection
 - **`TriviaBank.take` Signature Compatibility**:
@@ -197,3 +197,85 @@ AstroSage is an offline-capable, standalone planetarium and astronomy experience
   - 82 passing backend unit tests (`python3 -m unittest discover tests`).
   - Playwright E2E tests verified across all 4 modes (Home, Sorting, Trivia, Deep Dive) with 0 console errors.
   - Production build compiled and synchronized to `/Users/ritvik/Applications/AstroSage.app`.
+
+## Text Field, Callsign Modal & Voice Input Bug Fixes (November 2026)
+- **Home Callsign Modal (`tokens.css`, `App.jsx`)**:
+  - Restored Swiss-editorial fixed overlay styling for `.callsign-modal-backdrop`, `.callsign-modal-card`, `.modal-header`, `.modal-close-btn`, `.modal-input-group`, `.modal-input`, `.modal-hint`, `.modal-actions`, and `.masthead-callsign-btn` across Day & Night themes.
+  - Added dialog ARIA roles (`role="dialog"`, `aria-modal="true"`), `Escape` key dismissal, explicit `type="button"` controls, and whitespace trimming with `'Stargazer'` fallback on inline submission.
+- **Single-Outline Composite Focus & Theme Fixes (`index.css`, `trivia.css`, `tokens.css`, `deepdive.css`)**:
+  - Suppressed colliding inner `input:focus-visible` outlines inside `:focus-within` containers (`.welcome-callsign-bar`, `.modal-input-group`, `.name-input-wrapper`, `.swiss-input-group`, `.input-row`).
+  - Wrapped Celestial Sorting's `.swiss-input-group` in `<form>` so `Enter` submits the callsign directly, removed overriding inline flex styles, and aligned button heights.
+  - Fixed Day-mode `.dock-input:focus` cascade override (`#8c4d19`), aligned `.dock-form` control heights, and converted `.speech-dialog` and `#sample-transcript` textarea to theme variables.
+  - Returned focus to Trivia `nameInputRef` when clearing input or filling via voice, and stacked Home callsign bar & experience grid cleanly below `960px`/`600px` with `16px` mobile input typography.
+- **Voice Name Input Hardening (`useVoiceInput.js`, `VoiceNameButton.jsx`)**:
+  - Replaced undefined `--text-muted` token with `--muted` and moved button/tooltip styles into CSS classes anchored right-aligned so error tooltips do not clip off-screen.
+  - Added unmount `SpeechRecognition.abort()` cleanup, ignored intentional `'aborted'` errors, auto-cleared error banners after 4.5s (or `Escape`), and clamped transcripts to 24 characters.
+
+## Interactive AI Speed, Ollama Contention & Reliability Overhaul (November 2026)
+- **Root Causes Resolved**:
+  - **Ollama GPU contention & context-window thrashing (`server.py`, `trivia/bank.py`, `llm.py`)**: Background `TriviaBank.replenish()` sent `num_ctx: 8192` on every startup while `astrosage:8b` Modelfile specifies `num_ctx: 2048`, forcing single-parallel (`OLLAMA_NUM_PARALLEL=1`) Ollama to unload and reload the 4.9GB model and blocking interactive requests past the old 30s timeout. Unified all `llm.py` and `trivia/bank.py` calls to `ASTROSAGE_NUM_CTX` (`2048`), added `MIN_STOCKED_TRIVIA=40` (`run_background_refresh_once()` skips background refill when stocked), added `is_interactive_llm_busy()` so trivia generation yields to live visitors, kept a persistent `httpx.AsyncClient` with cached `/api/tags` model resolution and `90s` read timeout, trimmed `SYSTEM_PROMPT`, and capped rolling history to 8 messages.
+  - **Follow-up topic & guardrail fixes (`llm.py`, `services/cu_knowledge.py`, `services/harvester.py`)**: Expanded `ASTRONOMY_PATTERNS` + added `FOLLOWUP_PATTERNS` for multi-turn follow-ups (`"Tell me more about that"`) while preserving `OFF_TOPIC_PATTERNS` rejection. Fixed stopword substring matching in `cu_knowledge.py` & `harvester.py` via shared whole-word `extract_content_terms()` so generic follow-up phrases never inject unrelated Fiske/LASP or article snippets. Set `num_predict=220` to avoid mid-sentence truncation.
+  - **STT, VAD & UI pipeline smoothing (`stt.py`, `speech_detection.py`, `server.py`, `turnState.js`, `InteractiveAI.jsx`, `AcousticDock.jsx`)**: Pre-warmed local bundled Whisper (`warmup_stt()` on startup when local weights exist), lowered `speech_evidence` acceptance from `0.128s` to `0.096s` and `'normal'` Silero silence pause from `950ms` to `650ms`, ensured `ensure_stt_executor()` recovers safely across lifespans, suppressed false `speech_rejected` when `commit_turn` hits an already-active turn, advanced `ignoredTurnId` on `LOCAL_TEXT_QUERY` / `LOCAL_START_MANUAL_RECORDING`, and reused the shared `AudioContext` in `AcousticDock`.
+- **Verified Post-Fix Checks**:
+  - **Full Backend Test Suite**: `cd AstroSage-Web-S2S/backend && ./venv/bin/python3 -m unittest discover -s tests -p "test_*.py" -v` (`107` passing tests, 0 failures/errors; supersedes the earlier `97`-test run below).
+  - **Frontend State Machine Tests**: `cd AstroSage-Web-S2S/frontend && node --test tests/*.mjs` (`10` passing tests, 0 failures).
+  - **Live End-to-End Voice & Text + Playwright Check**: Verified against `/Users/ritvik/Applications/AstroSage.app` runtime (`ASTROSAGE_WHISPER_MODEL`, offline Ollama `astrosage:8b` at `-c 2048` with zero reloads, Kokoro TTS): Turn 1 TTFT `1.16s` (`8.65s` total), Follow-up TTFT `0.72s` (`13.13s` total), spoken `"Why is Mars red?"` over `/ws` STT `1.09s` / LLM TTFT `0.83s` / post-speech total `8.19s`, and headless Chromium Playwright checks passing.
+
+## Observatory Visual Engine & Input-Text-Image Alignment (November 2026)
+- **Visual Intent & Scoring (`backend/visuals/relevance.py`)**:
+  - Added `deep space`, `women in space`, 14 astronomer/physicist groups, `international space station`, `space shuttle`, `spacecraft`, `kepler telescope`, and astrophysics/cosmology phenomena (`big bang`, `dark energy`, `gravitational waves`, `hawking radiation`, `white dwarf`, `red giant`, `brown dwarf`, `red dwarf`, `hertzsprung russell`, `binary star`, `wormhole`, etc.) to `GROUPS`.
+  - Updated `intent()` so compound phrases, named individuals (over `women in space`), and named missions (`_MISSIONS` over generic `spacecraft`) take precedence, and generic `deep space` suppresses when a specific non-instrument subject matches.
+  - Added `is_person_query`, `NON_PORTRAIT_EVENT`, `PORTRAIT_TERMS`, `_has_word`, and `_token_in_meta`, allowing scientist `portrait`/`headshot` images while still rejecting coins/quarters/stamps/press events (`REJECT_TERRESTRIAL`).
+- **Multi-Source Lookup & Curated Bundle Assets (`backend/visuals/library.py`, `frontend/public/images/`)**:
+  - Added `_WIKIMEDIA_USER_AGENT`, `_title_has_subject_token`, foreign-language rejection in `_WIKI_REJECT_RE`, `fetch_wikipedia_astronomy_image_sync` (checked before Wikimedia Commons in `fetch_nasa_open_image_sync`), `_TERTIARY_FALLBACK_ALIASES` (preserving strict `None` for `Europa` on `TimeoutError`), and `resolve_contextual_visual(query_text, history=None, assistant_reply='', allow_fallback=False)`.
+  - Replaced mislabeled bundled images (`deepdive/webb-deep-field-smacs.jpg` now authentic SMACS 0723 galaxy cluster; `astronomy/pillars-of-creation.jpg` now authentic JWST Pillars of Creation) and added 19 bundled photos (`astronomy/vera-rubin.jpg`, `astronomy/women-in-space.jpg`, `astronomy/perseverance-rover.jpg`, etc.) plus matching `CELESTIAL_CATALOG` & `frontend/public/ASSET-CREDITS.md` updates.
+- **Domain Alignment, Background Visual Decoupling & Safe Proxy (`backend/llm.py`, `backend/server.py`, `frontend/src/components/ObservatoryViewport.jsx`, `frontend/src/InteractiveAI.jsx`)**:
+  - Expanded `ASTRONOMY_PATTERNS` and `FOLLOWUP_PATTERNS` in `llm.py` and added `_matches_known_visual_subject(text)` delegating to `visuals.relevance.intent`.
+  - Decoupled background visual lookup into `active_visual_task` at `websocket_endpoint` scope (`cancel_visual_task()` on new turn/interrupt/disconnect) with an `answer_ready` `asyncio.Event` handoff (Stage 1 `allow_fallback=False` immediately; Stage 2 `allow_fallback=True` with `assistant_text` after `answer_ready.set()`), preventing `current_task.done()` from blocking post-playback mic listening in `sync_vad_state()`.
+  - Hardened `GET /api/visual/proxy` with strict host allowlisting (`images-assets.nasa.gov`, `upload.wikimedia.org`, `thumb.wikimedia.org`, `www.isro.gov.in`), HTTPS/port-443/no-credentials/post-redirect checks, `image/*` validation, 8MB cap, and a 64-entry SHA-256 LRU cache.
+- **Trivia SQLite `:memory:` Isolation Fix (`backend/trivia/bank.py`, `backend/tests/test_cu_knowledge.py`)**:
+  - Fixed `TriviaBank.__init__` so `str(directory) == ':memory:'` uses true SQLite `:memory:` instead of creating an on-disk `:memory:/trivia.sqlite3` directory, and closed `self.bank.db` in `test_cu_knowledge.py` `tearDown`.
+- **Verified Post-Fix Checks**:
+  - **Full Backend Test Suite**: `cd AstroSage-Web-S2S/backend && ./venv/bin/python3 -m unittest discover -s tests -p "test_*.py" -v` (`107` passing tests in `91.106s`, including `test_visual_accuracy_and_context.py`).
+  - **Frontend Tests & Production Build**: `cd AstroSage-Web-S2S/frontend && node --test tests/*.mjs && npm run build` (`10` passing tests, Vite build to `dist/`).
+  - **Bundled Runtime Sync & Live Playwright Verification**: Zero-diff `rsync` to `desktop/runtime/` and `/Users/ritvik/Applications/AstroSage.app/Contents/Resources/runtime/`, verified live in Chromium against `astrosage:8b` (`"What is space?"` -> `/images/deepdive/webb-deep-field-smacs.jpg`, `"Tell me about Pillars of Creation"` -> `/images/astronomy/pillars-of-creation.jpg`, `0` console errors; earlier pre-asset-swap live checks on the same code verified `"Who was Vera Rubin?"`, `"Tell me about women in space"`, and `"What is the Roche limit?"`).
+
+## Trivia Difficulty Rework, Scoring & Visual Preservation (November 2026)
+- **Difficulty Calibration & Bank Integrity (`backend/trivia/seeds.py`, `backend/trivia/bank.py`, `backend/trivia/session.py`)**:
+  - Re-calibrated all 227 curated seed questions cleanly across 4 tiers (`easy`: 45 total / 14 visual / 6 CU, max question length 114 chars; `medium`: 90 total / 14 CU; `hard`: 65 total / 12 CU; `expert`: 27 total / 5 CU), ensuring genuine 5-year-old concrete vocabulary in `Stargazer` (`easy`) while promoting middle-school concepts (`universe-growing-balloon`, `universe-age`, `light-year`, `light-year-time-dimension`, `galaxy-cluster-definition`, `universe-planets-everywhere`, `proxima-centauri-neighbor`, `sirius-brightest-night-star`, `venus-heat`, `earth-seasons`, `asteroid-belt-position`, `star-color`, `fiske-megastar`) cleanly into `Astronomer` (`medium`) without dropping any curated seed concepts.
+  - Replaced abstract 5+ questions (`nebula`, `supernova`, `weightlessly`/`orbit`, expanding space, billion-year ages, light-years) with concrete everyday space wonder across all 4 cosmic modes (`everything`, `solar-system`, `galaxy`, `universe`) plus CU Boulder, backed by expanded regression guards (`easy_forbidden` + `<= 125` char limit) in `backend/tests/test_domain_and_visual_fixes.py`.
+  - Fixed `expert-friedmann-accel` normalized option collisions so all `227 / 227` curated seeds load cleanly into SQLite without silent drops.
+  - Added `'expert': 400` to `TriviaBank.record()` `base_map` and `'expert'` tier guidance to LLM question generation.
+  - Expanded `TriviaBank.add(sync_curated=True)` to refresh rewritten curated fields (`concept`, `category`, `difficulty`, `mode`, `modes`, `question`, `options`, `correct_index`, `explanation`, `visual`, `visual_url`, `is_cu`) on existing SQLite databases.
+  - Restricted `TriviaSession.next()` `'all'` fallback so selecting a specific tier never silently downgrades to easier questions, and prevented `resolve_space_visual` from overwriting curated `visual` payloads on visual trivia questions.
+- **Offline Visual Assets & UI Alignment (`backend/visuals/library.py`, `frontend/public/images/astronomy/`, `frontend/src/trivia/`)**:
+  - Bundled `sun-sdo.jpg`, `earth-blue-marble.jpg`, `saturn.jpg`, `mars-globe.jpg`, and `jupiter.jpg` under `frontend/public/images/astronomy/`, updated `CELESTIAL_CATALOG` + `ASSET-CREDITS.md`, and fixed `easy-vis-sun` previously reusing Earth's image.
+  - Extracted shared `difficultyMeta.js` (`DIFFICULTY_OPTIONS`, `formatDifficultyLabel`, `getDifficultyOption`) with no age labels exposed in UI; wired into `useTrivia.js` (`1–5` keys & status notices) and `TriviaView.jsx` (`All Levels` default fallback).
+  - Updated `trivia.css` to a balanced 5-column desktop grid (`repeat(5, minmax(0, 1fr))`), Day/Night contrast-safe `.diff-badge` colors, and mobile responsive grid (`All Levels` full-width tail card).
+- **Verified Post-Fix Checks**:
+  - **Full Backend Test Suite**: `cd AstroSage-Web-S2S/backend && ./venv/bin/python3 -m unittest discover -s tests -p "test_*.py" -v` (`113` passing tests in `190.878s`, `0` failures).
+  - **Frontend Tests & Production Build**: `cd AstroSage-Web-S2S/frontend && node --test tests/*.mjs` (`12` passing JS tests, Vite build to `dist/` verified prior to backend seed refinements).
+  - **Bundled Runtime Sync**: Zero-diff `rsync` (`diff -rq` clean) of `backend/trivia/` and `backend/tests/` into `desktop/runtime/` and `/Users/ritvik/Applications/AstroSage.app/Contents/Resources/runtime/`.
+
+## Deep Dive Voice Parity, Exhibit Context & UI Refinement (November 2026)
+- **Shared Voice Architecture (`frontend/src/audio/wsProtocol.js`, `useS2SVoiceSession.js`, `visuals/proxyUrl.js`, `components/AcousticDock.jsx`, `InteractiveAI.jsx`)**:
+  - Extracted shared `/ws` turn-taking, multi-chunk FIFO `createAudioTurnQueue()` (fixing Deep Dive's bug where incoming WAV chunks called `stopAudioPlayback()` mid-reply), `resolveWsUrl()` (Vite `:5173` -> `:8000/ws` + auto-reconnect), `SpeechSetup`, waveform `<canvas>`, all 3 voice modes (`automatic`, `patient`, `manual` + `Done / Send now`), `externalPlaying` echo suppression, and trusted HTTPS visual proxy helpers into reusable modules shared by `InteractiveAI.jsx` and `DeepDiveView.jsx`.
+- **Exhibit-Aware Backend Context (`backend/llm.py`, `backend/server.py`, `backend/tests/test_deepdive_voice.py`)**:
+  - Added `deepdive_context` WebSocket event (`topic_id`, `topic_title`, `chapter_title`, `chapter_summary`), `format_exhibit_context()` + `AstroSageLLM.set_exhibit_context()`, and visual history seeding in `server.py` so exhibit Q&A follow-ups stay anchored in the active Deep Dive exhibit while preserving `OFF_DOMAIN_REFUSAL` and `FastLLM` mock compatibility.
+- **Deep Dive UI, Lightbox & Interactive Lab Refinements (`frontend/src/deepdive/DeepDiveView.jsx`, `TopicInteractiveLab.jsx`, `deepDiveHelpers.js`, `deepdive.css`)**:
+  - Wired full Interactive AI voice parity (`<AcousticDock variant="compact" />` + `<SpeechSetup />`), chapter narration coordination (`playback_state` suppression + blob URL cleanup), full scrollable Q&A history (`Clear`/`Undo`, starter prompt pills, replay `Listen`, inline `media_hud` thumbnails + fullscreen Inspect), native `dialog.showModal()` Lightbox with spectral filter parity + gallery navigation + Escape/focus restoration, responsive `<1024px`/`<720px` layouts, `htmlFor`/`id` + `aria-pressed` lab controls, clickable epoch ticks, bounded black-hole observer marker, `"Ask AstroSage"` lab bridge buttons, and WCAG AA Day-mode green contrast (`#1c6b36`) without infinite pulse animations.
+- **Verified Post-Fix Checks**:
+  - **Backend Suite**: `cd AstroSage-Web-S2S/backend && ./venv/bin/python3 -m unittest discover -s tests -p "test_*.py" -v` (`116` passing tests, `0` failures).
+  - **Frontend Suite & Build**: `cd AstroSage-Web-S2S/frontend && node --test tests/*.mjs && npm run build` (`18` passing JS tests, Vite build to `dist/` in `1.06s`).
+  - **Browser & Visual Audit**: Live headless Chromium inspection on `http://127.0.0.1:8012` confirmed Catalog (`Night`/`Day`), Exhibit split stage, Lightbox `<dialog>`, Interactive Lab (`Night`/`Day`), full voice controls (`Speech setup`, mode selector, live Q&A stream + inline visual card), Interactive AI parity, and mobile `390x844` responsiveness.
+
+## Self-Contained Windows x64 Release & Cross-Platform Parity (November 2026)
+- **Windows Dependency & STT Fixes (`backend/requirements-windows.txt`, `backend/stt.py`)**:
+  - Updated `requirements-windows.txt` to include `certifi`, `feedparser`, `qrcode`, `pillow`, `reportlab`, `espeakng-loader`, and pinned `kokoro-onnx==0.4.7` (matching macOS `EspeakConfig` / `espeakng-loader` layout).
+  - Updated `stt.py` `_get_faster_model()` to guard against macOS MLX directories (`weights.npz` without `model.bin`) and load `ASTROSAGE_WHISPER_CT2_MODEL` / `ASTROSAGE_WHISPER_MODEL` cleanly.
+- **Launcher & Packaging Pipeline (`desktop/main.cjs`, `desktop/stage-runtime-win.py`, `desktop/package-win.cjs`, `Install-AstroSage.bat`, `Start-AstroSage.bat`)**:
+  - Fixed `main.cjs` Windows launch guards (`PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`, conditional `PYTHONHOME` only for non-venv standalone Python, conditional `ASTROSAGE_ESPEAK_DATA` verified via `phontab`, hidden `taskkill`, Windows `PATH` injection for `python`/`DLLs` and `ollama/lib/ollama`).
+  - Upgraded `stage-runtime-win.py` to build a zero-setup Windows bundle inside `desktop/release/AstroSage-win32-x64/`: standalone `python-build-standalone` Python 3.12 (`x86_64-pc-windows-msvc`) with 72 `win_amd64` packages pre-installed, offline CTranslate2 `Systran/faster-whisper-small.en` (`model.bin`), Ollama `v0.40.16` CPU + Vulkan runners (`ollama.exe` + `lib/ollama/*.dll`), `astrosage:8b` blobs, Kokoro weights, cleaned `backend/` & `frontend/` (`dist/`), and `--zip` packaging with updated `SHA256SUMS.txt`.
+- **Verified Post-Fix Checks**:
+  - **Backend & Frontend Suites**: `122` Python tests (`OK`, including `tests/test_windows_packaging.py`) + `18` JS tests (`0` failures) + Vite build (`977ms`).
+  - **Windows Artifact Verification**: Built `AstroSage-win32-x64` (`app.asar` `687K`) and `AstroSage-1.0.0-Windows-x64.zip` (`5.6G`, `10,800` zip entries verified: `python.exe`, `ollama.exe`, `ggml-base.dll`, `whisper/model.bin`, `espeak-ng.dll`, zero `.so`/`.dylib`/`.win-cache` leaks). Note: native execution of `.exe` on live Windows 10/11 remains unverified from the macOS host.

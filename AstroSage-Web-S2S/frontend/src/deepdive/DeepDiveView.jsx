@@ -1,514 +1,630 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
-  ArrowLeft, ArrowRight, Volume2, Mic, MicOff, Square, Expand, X, ExternalLink, Orbit, Sun, Moon,
-  RotateCcw, Sliders, Sparkles, Radio, Layers
+  ArrowLeft, ArrowRight, Volume2, Square, Expand, X, ExternalLink, Orbit, Sun, Moon,
+  RotateCcw, Sliders, Radio, Layers, ChevronLeft, ChevronRight, Trash2, Sparkles, BookOpen
 } from 'lucide-react';
 import { DEEP_DIVE_TOPICS, getTopicById } from './deepDiveData';
 import TopicInteractiveLab from './TopicInteractiveLab';
+import AcousticDock from '../components/AcousticDock';
+import SpeechSetup from '../components/SpeechSetup';
+import { useS2SVoiceSession } from '../audio/useS2SVoiceSession';
+import { buildDeepDiveContextMessage } from '../audio/wsProtocol';
+import {
+  shouldStartProxied,
+  canProxyHttpsUrl,
+  resolveVisualSrc,
+  resolveApiUrl,
+} from '../visuals/proxyUrl';
+import {
+  computeLightboxFilterClass,
+  createClearHistorySnapshot,
+} from './deepDiveHelpers';
 import './deepdive.css';
 
-export default function DeepDiveView({ onNavigate }) {
+const SPECTRAL_BANDS = [
+  { id: 'natural', label: 'Visible' },
+  { id: 'infrared', label: 'Infrared' },
+  { id: 'xray', label: 'X-Ray' },
+  { id: 'radio', label: 'Radio' },
+  { id: 'contrast', label: 'Hi-Contrast' },
+];
+
+function QnaVisualThumb({ visual, onInspect }) {
+  const rawUrl = visual?.image_url || '';
+  const initialProxy = shouldStartProxied(rawUrl);
+  const [state, setState] = useState({ url: rawUrl, useProxy: initialProxy, failed: false });
+
+  useEffect(() => {
+    setState({ url: rawUrl, useProxy: shouldStartProxied(rawUrl), failed: false });
+  }, [rawUrl]);
+
+  if (!rawUrl || state.failed) return null;
+  const src = resolveVisualSrc(rawUrl, state.useProxy);
+
+  const handleError = () => {
+    if (!state.useProxy && canProxyHttpsUrl(rawUrl)) {
+      setState({ url: rawUrl, useProxy: true, failed: false });
+      return;
+    }
+    setState((prev) => ({ ...prev, failed: true }));
+  };
+
+  return (
+    <div className="qna-visual-card">
+      <img
+        src={src}
+        alt={visual.title || visual.target || 'Observatory visual'}
+        className="qna-visual-img"
+        loading="lazy"
+        onError={handleError}
+      />
+      <div className="qna-visual-meta">
+        <div className="qna-visual-text">
+          <strong>{visual.title || visual.target}</strong>
+          {(visual.observatory || visual.agency) && (
+            <span>{visual.observatory || visual.agency}</span>
+          )}
+        </div>
+        <button
+          type="button"
+          className="qna-visual-inspect"
+          onClick={() => onInspect(visual)}
+          aria-label={`Inspect ${visual.title || 'visual'} fullscreen`}
+        >
+          <Expand size={13} aria-hidden="true" />
+          <span>Inspect</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default function DeepDiveView({ explorerName = '', onNavigate }) {
   const [selectedTopicId, setSelectedTopicId] = useState(null);
   const [activeChapterIndex, setActiveChapterIndex] = useState(0);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [lightboxOverrideVisual, setLightboxOverrideVisual] = useState(null);
+  const [stageImageFailed, setStageImageFailed] = useState(false);
+  const [spectralFilter, setSpectralFilter] = useState('natural');
+  const [viewMode, setViewMode] = useState('notes');
+  const [showSpeechSetup, setShowSpeechSetup] = useState(false);
+  const [localClearedHistory, setLocalClearedHistory] = useState(null);
+
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
   const [audioDuration, setAudioDuration] = useState(0);
   const [audioCurrentTime, setAudioCurrentTime] = useState(0);
+  const [chapterTtsError, setChapterTtsError] = useState('');
   const [autoTour, setAutoTour] = useState(false);
-  const [spectralFilter, setSpectralFilter] = useState('natural');
-  const [viewMode, setViewMode] = useState('notes'); // 'notes' | 'lab'
-  const [transcript, setTranscript] = useState('');
-  const [isAnswering, setIsAnswering] = useState(false);
-  const [qnaHistory, setQnaHistory] = useState([]);
-  const [textInput, setTextInput] = useState('');
-  const [micActive, setMicActive] = useState(false);
-  const [voiceNotice, setVoiceNotice] = useState('Voice ready: select topic or speak questions anytime.');
-  const [night, setNight] = useState(() => { try { return localStorage.getItem('astrosage-planetarium-theme') !== 'day'; } catch { return true; } });
+
+  const [night, setNight] = useState(() => {
+    try {
+      return localStorage.getItem('astrosage-planetarium-theme') !== 'day';
+    } catch {
+      return true;
+    }
+  });
 
   useEffect(() => {
     document.documentElement.dataset.theme = night ? 'night' : 'day';
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', night ? '#101417' : '#eeece5');
-    try { localStorage.setItem('astrosage-planetarium-theme', night ? 'night' : 'day'); } catch {}
+    try {
+      localStorage.setItem('astrosage-planetarium-theme', night ? 'night' : 'day');
+    } catch {}
   }, [night]);
-
-  const currentAudioRef = useRef(null);
-  const audioTurnIdRef = useRef(0);
-  const wsRef = useRef(null);
-  const audioContextRef = useRef(null);
-  const mediaStreamRef = useRef(null);
-  const processorRef = useRef(null);
-  const audioBufferRef = useRef([]);
 
   const currentTopic = selectedTopicId ? getTopicById(selectedTopicId) : null;
   const currentChapter = currentTopic ? currentTopic.chapters[activeChapterIndex] || currentTopic.chapters[0] : null;
   const currentImages = currentTopic ? currentTopic.images : [];
   const activeImage = currentImages[activeImageIndex] || currentImages[0] || null;
 
+  const chapterAudioRef = useRef(null);
+  const chapterAudioUrlRef = useRef('');
+  const chapterTurnIdRef = useRef(0);
+  const isPlayingChapterRef = useRef(false);
   const autoTourRef = useRef(autoTour);
-  autoTourRef.current = autoTour;
   const activeChapterIndexRef = useRef(activeChapterIndex);
-  activeChapterIndexRef.current = activeChapterIndex;
   const currentTopicRef = useRef(currentTopic);
+  const expandTriggerRef = useRef(null);
+  const lightboxDialogRef = useRef(null);
+  const qnaFeedRef = useRef(null);
+
+  isPlayingChapterRef.current = isPlayingAudio;
+  autoTourRef.current = autoTour;
+  activeChapterIndexRef.current = activeChapterIndex;
   currentTopicRef.current = currentTopic;
 
+  const stopChapterAudio = useCallback(() => {
+    chapterTurnIdRef.current += 1;
+    if (chapterAudioRef.current) {
+      try {
+        chapterAudioRef.current.ontimeupdate = null;
+        chapterAudioRef.current.onplay = null;
+        chapterAudioRef.current.onended = null;
+        chapterAudioRef.current.onerror = null;
+        chapterAudioRef.current.pause();
+        chapterAudioRef.current.src = '';
+      } catch {}
+      chapterAudioRef.current = null;
+    }
+    if (chapterAudioUrlRef.current) {
+      try {
+        URL.revokeObjectURL(chapterAudioUrlRef.current);
+      } catch {}
+      chapterAudioUrlRef.current = '';
+    }
+    setIsPlayingAudio(false);
+    isPlayingChapterRef.current = false;
+    setAudioLoading(false);
+    setAudioCurrentTime(0);
+  }, []);
+
+  const handleBeforeTurnStart = useCallback(
+    (reason) => {
+      stopChapterAudio();
+      if (reason !== 'assistant_reply') {
+        setAutoTour(false);
+      }
+    },
+    [stopChapterAudio]
+  );
+
+  const contextMessage = useMemo(
+    () => buildDeepDiveContextMessage(currentTopic, currentChapter),
+    [currentTopic, currentChapter]
+  );
+
+  const {
+    voiceMode,
+    changeVoiceMode,
+    voiceNotice,
+    isActive,
+    appState,
+    messages,
+    isStreaming,
+    streamingText,
+    connected,
+    error,
+    setError,
+    clearedMessages,
+    textInput,
+    setTextInput,
+    stream,
+    audioContext,
+    toggleAssistant,
+    manualRecord,
+    commitCurrentTurn,
+    sendTextQuery,
+    bargeIn,
+    clearConversation,
+    undoClear,
+  } = useS2SVoiceSession({
+    contextMessage,
+    externalPlaying: isPlayingAudio || audioLoading,
+    onBeforeTurnStart: handleBeforeTurnStart,
+  });
+
+  const handleClearQna = useCallback(() => {
+    setLocalClearedHistory(createClearHistorySnapshot(messages).previous);
+    clearConversation();
+  }, [clearConversation, messages]);
+
+  const handleUndoQna = useCallback(() => {
+    setLocalClearedHistory(null);
+    undoClear();
+  }, [undoClear]);
+
+  useEffect(() => {
+    if (qnaFeedRef.current) {
+      qnaFeedRef.current.scrollTop = qnaFeedRef.current.scrollHeight;
+    }
+  }, [messages.length, streamingText]);
+
+  useEffect(() => {
+    setStageImageFailed(false);
+  }, [activeImage?.image_url]);
+
+  useEffect(() => {
+    if (currentChapter && currentTopic) {
+      const imgIdx = currentTopic.images.findIndex((img) => img.id === currentChapter.imageId);
+      if (imgIdx !== -1) {
+        setActiveImageIndex(imgIdx);
+      }
+    }
+  }, [activeChapterIndex, currentTopic, currentChapter]);
+
+  const speakChapterText = useCallback(
+    async (text, { isReplay = false } = {}) => {
+      stopChapterAudio();
+      if (!text) return;
+      setChapterTtsError('');
+      setAudioLoading(true);
+      const turnId = ++chapterTurnIdRef.current;
+
+      try {
+        const resp = await fetch(resolveApiUrl('/api/deepdive/speak'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text }),
+        });
+        if (!resp.ok) {
+          throw new Error(`TTS status ${resp.status}`);
+        }
+        const blob = await resp.blob();
+        if (turnId !== chapterTurnIdRef.current) return;
+
+        setAudioLoading(false);
+        const url = URL.createObjectURL(blob);
+        chapterAudioUrlRef.current = url;
+        const audio = new Audio(url);
+        chapterAudioRef.current = audio;
+
+        const cleanupAudio = () => {
+          URL.revokeObjectURL(url);
+          if (chapterAudioUrlRef.current === url) {
+            chapterAudioUrlRef.current = '';
+          }
+          if (chapterAudioRef.current === audio) {
+            chapterAudioRef.current = null;
+          }
+          setIsPlayingAudio(false);
+          isPlayingChapterRef.current = false;
+          setAudioCurrentTime(0);
+        };
+
+        audio.ontimeupdate = () => {
+          if (audio.duration && !Number.isNaN(audio.duration)) {
+            setAudioCurrentTime(audio.currentTime);
+            setAudioDuration(audio.duration);
+          }
+        };
+        audio.onplay = () => {
+          setIsPlayingAudio(true);
+          isPlayingChapterRef.current = true;
+        };
+        audio.onended = () => {
+          cleanupAudio();
+          if (!isReplay && autoTourRef.current && currentTopicRef.current) {
+            if (activeChapterIndexRef.current < currentTopicRef.current.chapters.length - 1) {
+              setActiveChapterIndex((i) => i + 1);
+            } else {
+              setAutoTour(false);
+            }
+          }
+        };
+        audio.onerror = () => {
+          cleanupAudio();
+          setChapterTtsError('Audio narration unavailable.');
+        };
+        audio.play().catch((err) => {
+          console.warn('[DeepDive Audio] Playback prevented:', err);
+          cleanupAudio();
+        });
+      } catch (err) {
+        console.warn('[DeepDive TTS] Speech generation error:', err);
+        setAudioLoading(false);
+        setChapterTtsError('Unable to synthesize narration right now.');
+      }
+    },
+    [stopChapterAudio]
+  );
+
+  useEffect(() => {
+    if (selectedTopicId && currentChapter) {
+      speakChapterText(currentChapter.spokenText);
+    } else {
+      stopChapterAudio();
+    }
+    return () => {
+      stopChapterAudio();
+    };
+  }, [selectedTopicId, activeChapterIndex, speakChapterText, stopChapterAudio]);
+
+  useEffect(() => {
+    const dlg = lightboxDialogRef.current;
+    if (!dlg) return;
+    if (isModalOpen) {
+      if (!dlg.open) dlg.showModal();
+    } else {
+      if (dlg.open) dlg.close();
+      expandTriggerRef.current?.focus();
+    }
+  }, [isModalOpen]);
+
+  const openLightbox = useCallback((overrideVisual = null) => {
+    setLightboxOverrideVisual(overrideVisual);
+    setIsModalOpen(true);
+  }, []);
+
+  const closeLightbox = useCallback(() => {
+    setIsModalOpen(false);
+    setLightboxOverrideVisual(null);
+  }, []);
+
+  const rewindAudio = (sec = 10) => {
+    if (chapterAudioRef.current) {
+      chapterAudioRef.current.currentTime = Math.max(0, chapterAudioRef.current.currentTime - sec);
+    }
+  };
+
   const formatTime = (t) => {
-    if (!t || isNaN(t)) return '0:00';
+    if (!t || Number.isNaN(t)) return '0:00';
     const m = Math.floor(t / 60);
     const s = Math.floor(t % 60);
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
-  const rewindAudio = (sec = 10) => {
-    if (currentAudioRef.current) {
-      currentAudioRef.current.currentTime = Math.max(0, currentAudioRef.current.currentTime - sec);
-    }
-  };
+  const handleAskPrompt = useCallback(
+    (promptText) => {
+      if (!promptText || !promptText.trim()) return;
+      stopChapterAudio();
+      setAutoTour(false);
+      setLocalClearedHistory(null);
+      setError('');
+      sendTextQuery(promptText);
+    },
+    [sendTextQuery, setError, stopChapterAudio]
+  );
 
-  // Auto-switch image when chapter changes
-  useEffect(() => {
-    if (currentChapter && currentTopic) {
-      const imgIdx = currentTopic.images.findIndex(img => img.id === currentChapter.imageId);
-      if (imgIdx !== -1) {
-        setActiveImageIndex(imgIdx);
-      }
-    }
-  }, [activeChapterIndex, currentTopic]);
-
-  // Keyboard navigation shortcuts
   useEffect(() => {
     if (!selectedTopicId) return;
     const handleKeyDown = (e) => {
-      if (/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName)) return;
+      if (showSpeechSetup) return;
+      const tag = e.target?.tagName || '';
+      if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+
+      if (isModalOpen) {
+        if (!lightboxOverrideVisual && currentImages.length > 1) {
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            setActiveImageIndex((i) => (i > 0 ? i - 1 : currentImages.length - 1));
+          } else if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            setActiveImageIndex((i) => (i < currentImages.length - 1 ? i + 1 : 0));
+          }
+        }
+        return;
+      }
 
       if (['1', '2', '3', '4'].includes(e.key)) {
         const idx = parseInt(e.key, 10) - 1;
         if (currentTopic && idx < currentTopic.chapters.length) {
-          stopAudioPlayback();
+          stopChapterAudio();
+          setAutoTour(false);
           setActiveChapterIndex(idx);
         }
-      } else if (e.key === ' ') {
+      } else if (e.key === ' ' && !/BUTTON|A|SUMMARY/.test(tag)) {
         e.preventDefault();
-        if (isPlayingAudio) {
-          stopAudioPlayback();
+        if (isPlayingChapterRef.current || audioLoading) {
+          stopChapterAudio();
         } else if (currentChapter) {
           speakChapterText(currentChapter.spokenText);
         }
       } else if (e.key === 'ArrowLeft') {
-        setActiveImageIndex(i => (i > 0 ? i - 1 : currentImages.length - 1));
+        setActiveImageIndex((i) => (i > 0 ? i - 1 : currentImages.length - 1));
       } else if (e.key === 'ArrowRight') {
-        setActiveImageIndex(i => (i < currentImages.length - 1 ? i + 1 : 0));
+        setActiveImageIndex((i) => (i < currentImages.length - 1 ? i + 1 : 0));
       } else if (e.key === 't' || e.key === 'T') {
-        setViewMode(m => m === 'notes' ? 'lab' : 'notes');
+        setViewMode((m) => (m === 'notes' ? 'lab' : 'notes'));
       } else if (e.key === 'f' || e.key === 'F') {
-        setIsModalOpen(true);
+        openLightbox(null);
       } else if (e.key === 'Escape') {
-        if (isModalOpen) {
-          setIsModalOpen(false);
-        } else {
-          stopAudioPlayback();
-          setSelectedTopicId(null);
-        }
+        stopChapterAudio();
+        setAutoTour(false);
+        setSelectedTopicId(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedTopicId, isPlayingAudio, currentChapter, currentImages.length, isModalOpen, autoTour]);
+  }, [
+    selectedTopicId,
+    showSpeechSetup,
+    isModalOpen,
+    lightboxOverrideVisual,
+    currentTopic,
+    currentChapter,
+    currentImages.length,
+    audioLoading,
+    speakChapterText,
+    stopChapterAudio,
+    openLightbox,
+  ]);
 
-  // Clean audio when leaving topic
-  useEffect(() => {
-    return () => {
-      stopAudioPlayback();
-      cleanupMic();
-      if (wsRef.current) {
-        try { wsRef.current.close(); } catch {}
-      }
-    };
-  }, []);
-
-  // When a topic is opened, auto-speak the chapter intro
-  useEffect(() => {
-    if (selectedTopicId && currentChapter) {
-      speakChapterText(currentChapter.spokenText);
-    } else {
-      stopAudioPlayback();
-    }
-  }, [selectedTopicId, activeChapterIndex]);
-
-  // Connect to WebSocket for interactive voice/text Q&A in exhibit
-  useEffect(() => {
-    if (!selectedTopicId) return;
-
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws`;
-    const socket = new WebSocket(wsUrl);
-    wsRef.current = socket;
-
-    socket.onopen = () => {
-      console.log('[DeepDive WS] Connected for topic:', selectedTopicId);
-    };
-
-    socket.onmessage = async (event) => {
-      if (typeof event.data === 'string') {
-        try {
-          const data = JSON.parse(event.data);
-          if (data.type === 'transcript') {
-            if (data.role === 'user') {
-              setQnaHistory(prev => [...prev, { role: 'user', text: data.text }]);
-              setTranscript('');
-              setIsAnswering(true);
-            }
-          } else if (data.type === 'transcript_chunk') {
-            setTranscript(prev => prev + data.chunk);
-          } else if (data.type === 'transcript_end') {
-            setIsAnswering(false);
-            setQnaHistory(prev => [...prev, { role: 'assistant', text: transcript }]);
-          } else if (data.type === 'interrupted') {
-            setIsAnswering(false);
-            stopAudioPlayback();
-          } else if (data.type === 'speech_rejected') {
-            setVoiceNotice('Speech unclear. Please try asking again.');
-          }
-        } catch (e) {
-          console.error('[DeepDive WS] Parse error:', e);
-        }
-      } else if (event.data instanceof Blob) {
-        // Direct audio response from server
-        playAudioBlob(event.data);
-      }
-    };
-
-    socket.onerror = (err) => {
-      console.warn('[DeepDive WS] Connection error:', err);
-    };
-
-    return () => {
-      try { socket.close(); } catch {}
-    };
-  }, [selectedTopicId]);
-
-  // Synthesize speech via Kokoro TTS
-  const speakChapterText = async (text) => {
-    stopAudioPlayback();
-    if (!text) return;
-
-    setAudioLoading(true);
-    const turnId = ++audioTurnIdRef.current;
-
-    try {
-      const resp = await fetch('/api/deepdive/speak', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text })
-      });
-
-      if (!resp.ok) {
-        throw new Error(`TTS status ${resp.status}`);
-      }
-
-      const blob = await resp.blob();
-      if (turnId === audioTurnIdRef.current) {
-        setAudioLoading(false);
-        playAudioBlob(blob);
-      }
-    } catch (err) {
-      console.warn('[DeepDive TTS] Speech generation error:', err);
-      setAudioLoading(false);
+  const handleSelectTopic = (topicId) => {
+    setSelectedTopicId(topicId);
+    setActiveChapterIndex(0);
+    setActiveImageIndex(0);
+    setViewMode('notes');
+    setSpectralFilter('natural');
+    setAutoTour(false);
+    setLocalClearedHistory(null);
+    if (messages.length > 0) {
+      clearConversation();
     }
   };
 
-  const playAudioBlob = (blob) => {
-    stopAudioPlayback();
-    const url = URL.createObjectURL(blob);
-    const audio = new Audio(url);
-    currentAudioRef.current = audio;
-
-    audio.ontimeupdate = () => {
-      if (audio.duration && !isNaN(audio.duration)) {
-        setAudioCurrentTime(audio.currentTime);
-        setAudioDuration(audio.duration);
-      }
-    };
-
-    audio.onplay = () => setIsPlayingAudio(true);
-    audio.onended = () => {
-      setIsPlayingAudio(false);
-      setAudioCurrentTime(0);
-      URL.revokeObjectURL(url);
-      currentAudioRef.current = null;
-      if (autoTourRef.current && currentTopicRef.current) {
-        if (activeChapterIndexRef.current < currentTopicRef.current.chapters.length - 1) {
-          setActiveChapterIndex(i => i + 1);
-        }
-      }
-    };
-    audio.onerror = () => {
-      setIsPlayingAudio(false);
-      setAudioCurrentTime(0);
-      URL.revokeObjectURL(url);
-      currentAudioRef.current = null;
-    };
-
-    audio.play().catch(e => {
-      console.warn('[DeepDive Audio] Playback prevented:', e);
-      setIsPlayingAudio(false);
-    });
-  };
-
-  const stopAudioPlayback = () => {
-    audioTurnIdRef.current++;
-    if (currentAudioRef.current) {
-      try {
-        currentAudioRef.current.pause();
-        currentAudioRef.current.currentTime = 0;
-      } catch {}
-      currentAudioRef.current = null;
-    }
-    setIsPlayingAudio(false);
-    setAudioLoading(false);
-    setAudioCurrentTime(0);
-
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'interrupt' }));
-    }
-  };
-
-  // Toggle Microphone
-  const toggleMic = async () => {
-    if (micActive) {
-      cleanupMic();
-      return;
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          sampleRate: 16000,
-          echoCancellation: true,
-          noiseSuppression: true
-        }
-      });
-      mediaStreamRef.current = stream;
-
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AudioCtx({ sampleRate: 16000 });
-      audioContextRef.current = ctx;
-
-      const source = ctx.createMediaStreamSource(stream);
-      const processor = ctx.createScriptProcessor(4096, 1, 1);
-      processorRef.current = processor;
-
-      processor.onaudioprocess = (e) => {
-        const inputData = e.inputBuffer.getChannelData(0);
-        // Downsample or buffer PCM
-        const pcm16 = new Int16Array(inputData.length);
-        for (let i = 0; i < inputData.length; i++) {
-          const s = Math.max(-1, Math.min(1, inputData[i]));
-          pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
-        }
-
-        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-          wsRef.current.send(pcm16.buffer);
-        }
-      };
-
-      source.connect(processor);
-      processor.connect(ctx.destination);
-      setMicActive(true);
-      setVoiceNotice('Listening... speak your question clearly.');
-    } catch (err) {
-      console.error('[DeepDive Mic] Error initializing audio:', err);
-      setVoiceNotice('Microphone access denied or unavailable.');
-    }
-  };
-
-  const cleanupMic = () => {
-    if (processorRef.current) {
-      try { processorRef.current.disconnect(); } catch {}
-      processorRef.current = null;
-    }
-    if (audioContextRef.current) {
-      try { audioContextRef.current.close(); } catch {}
-      audioContextRef.current = null;
-    }
-    if (mediaStreamRef.current) {
-      try {
-        mediaStreamRef.current.getTracks().forEach(t => t.stop());
-      } catch {}
-      mediaStreamRef.current = null;
-    }
-    setMicActive(false);
-  };
-
-  const handleSendText = (e) => {
-    e?.preventDefault();
-    const query = textInput.trim();
-    if (!query) return;
-
-    stopAudioPlayback();
-    setQnaHistory(prev => [...prev, { role: 'user', text: query }]);
-    setTextInput('');
-    setIsAnswering(true);
-    setTranscript('');
-
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'text_query', text: query }));
-    }
-  };
-
-  const handleAskPrompt = (promptText) => {
-    stopAudioPlayback();
-    setQnaHistory(prev => [...prev, { role: 'user', text: promptText }]);
-    setIsAnswering(true);
-    setTranscript('');
-
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'text_query', text: promptText }));
-    }
-  };
-
-  // ---------------------------------------------------------------------------
-  // SCREEN 1: 6-TOPIC CATALOG SELECTION
-  // ---------------------------------------------------------------------------
-  if (!selectedTopicId) {
+  // =========================================================================
+  // 1. TOPIC CATALOG VIEW
+  // =========================================================================
+  if (!selectedTopicId || !currentTopic) {
     return (
       <div className="deepdive-shell">
+        <a className="skip-link" href="#deepdive-catalog-main">Skip to deep dive exhibits</a>
         <header className="deepdive-header">
           <div className="header-left">
-            <button className="back-link" onClick={() => onNavigate('home')} aria-label="Return to experiences">
-              <ArrowLeft size={15} />
-              <span>Experiences</span>
+            <button type="button" className="back-link" onClick={() => onNavigate('home')} aria-label="Return to experiences">
+              <ArrowLeft size={16} aria-hidden="true" />
+              <span>All Experiences</span>
             </button>
             <div className="deepdive-brand">
-              <Orbit size={20} className="brand-orbit" />
-              <span>Deep Dive<span className="brand-dot">.</span></span>
+              <Orbit size={20} className="brand-orbit" aria-hidden="true" />
+              <span translate="no">Deep Dive<span className="brand-dot">.</span></span>
             </div>
           </div>
           <div className="header-right">
-            <span className="header-tag">6 Topics</span>
-            <button className="theme-button" onClick={() => setNight(v => !v)} aria-label={night ? 'Switch to day view' : 'Switch to night view'}>
-              {night ? <Sun size={15} /> : <Moon size={15} />}
-              <span>{night ? 'Day view' : 'Night view'}</span>
+            <span className={`connection-state ${connected ? 'is-connected' : ''}`} role="status">
+              <span className="status-dot" />
+              {connected ? 'Ready to explore' : 'Connecting…'}
+            </span>
+            {explorerName && <span className="header-tag">{explorerName}</span>}
+            <span className="header-tag">6 Exhibits</span>
+            <button
+              type="button"
+              className="theme-button"
+              onClick={() => setNight((v) => !v)}
+              aria-label={night ? 'Switch to day view' : 'Switch to night view'}
+              aria-pressed={night}
+            >
+              {night ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+              <span>{night ? 'Day' : 'Night'}</span>
             </button>
           </div>
         </header>
 
-        <main className="deepdive-catalog-main">
+        <main id="deepdive-catalog-main" className="deepdive-catalog-main">
           <div className="catalog-headline">
             <div className="headline-text">
-              <h1>Cosmic Deep Dive</h1>
-              <p>Select a subject to explore imagery, research data, and narrated chapters.</p>
+              <h1>Deep Dive</h1>
+              <p>Six curated astrophysical exhibits combining multi-wavelength imagery, voiced narratives, live physics simulators, and interactive AI guidance.</p>
+            </div>
+            <div className="catalog-summary-pills" aria-hidden="true">
+              <span>24 Chapters</span>
+              <span>6 Interactive Labs</span>
+              <span>Voice + Text Guide</span>
             </div>
           </div>
 
           <div className="topics-grid">
-            {DEEP_DIVE_TOPICS.map((topic, index) => {
-              const thumbUrl = topic.images[0]?.image_url || '/space-bg.jpg';
+            {DEEP_DIVE_TOPICS.map((topic, idx) => {
+              const thumbUrl = topic.images[0]?.image_url || '';
               return (
-                <div
+                <button
+                  type="button"
                   key={topic.id}
                   className="topic-card"
-                  onClick={() => {
-                    setSelectedTopicId(topic.id);
-                    setActiveChapterIndex(0);
-                    setActiveImageIndex(0);
-                  }}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      setSelectedTopicId(topic.id);
-                      setActiveChapterIndex(0);
-                      setActiveImageIndex(0);
-                    }
-                  }}
+                  onClick={() => handleSelectTopic(topic.id)}
+                  aria-label={`Open exhibit ${idx + 1}: ${topic.title}`}
                 >
                   <div className="card-thumb-frame">
                     <img src={thumbUrl} alt={topic.title} className="card-thumb-img" loading="lazy" />
+                    <span className="card-index-badge">0{idx + 1}</span>
                     <span className="card-category-tag">{topic.category}</span>
                   </div>
-
                   <div className="card-body">
                     <div className="card-title-row">
                       <h2>{topic.title}</h2>
-                      <ArrowRight size={15} className="card-arrow" />
+                      <ArrowRight size={15} className="card-arrow" aria-hidden="true" />
                     </div>
                     <p className="card-tagline">{topic.tagline}</p>
+                    <div className="card-footer-meta">
+                      <span>{topic.chapters.length} chapters</span>
+                      <span>Interactive lab</span>
+                    </div>
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
         </main>
 
         <footer className="deepdive-catalog-footer">
-          <span>AstroSage Deep Dive</span>
-          <span>NASA Archives · Kokoro Audio</span>
+          <span>AstroSage Editorial Planetarium Archive · CU Boulder / Fiske Curated</span>
+          <span>Select an exhibit to start voiced exploration</span>
         </footer>
       </div>
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // SCREEN 2: SPLIT SWISS MULTIMEDIA EXHIBIT
-  // ---------------------------------------------------------------------------
+  // =========================================================================
+  // 2. SPLIT EXHIBIT VIEWPORT (STAGE + EDITORIAL + LIVE VOICE AI)
+  // =========================================================================
+  const lightboxVisual = lightboxOverrideVisual || activeImage;
+  const lightboxFilterClass = lightboxOverrideVisual ? '' : computeLightboxFilterClass(spectralFilter);
+  const lightboxSrc = lightboxVisual?.image_url
+    ? resolveVisualSrc(lightboxVisual.image_url, shouldStartProxied(lightboxVisual.image_url))
+    : '';
+  const hasVisibleQna = messages.length > 0 || isStreaming || Boolean(streamingText);
+  const starterPrompts = (currentTopic.suggestedQuestions || []).slice(0, 2);
+
   return (
     <div className="deepdive-exhibit-shell">
+      <a className="skip-link" href="#deepdive-question">Skip to ask AstroSage</a>
       <header className="exhibit-header">
         <div className="header-left">
           <button
+            type="button"
             className="back-link"
             onClick={() => {
-              stopAudioPlayback();
+              stopChapterAudio();
+              setAutoTour(false);
               setSelectedTopicId(null);
             }}
-            aria-label="Return to topics"
           >
-            <ArrowLeft size={15} />
+            <ArrowLeft size={16} aria-hidden="true" />
             <span>All Topics</span>
           </button>
           <div className="deepdive-brand">
-            <span>{currentTopic.title}</span>
+            <Orbit size={18} className="brand-orbit" aria-hidden="true" />
+            <span className="topic-header-title">{currentTopic.title}</span>
           </div>
         </div>
+
         <div className="header-right">
+          <span className={`connection-state ${connected ? 'is-connected' : ''}`} role="status">
+            <span className="status-dot" />
+            {connected ? 'Ready' : 'Connecting…'}
+          </span>
           <span className="category-pill">{currentTopic.category}</span>
-          <button className="theme-button" onClick={() => setNight(v => !v)} aria-label={night ? 'Switch to day view' : 'Switch to night view'}>
-            {night ? <Sun size={15} /> : <Moon size={15} />}
-            <span>{night ? 'Day view' : 'Night view'}</span>
+          <button
+            type="button"
+            className="theme-button"
+            onClick={() => setNight((v) => !v)}
+            aria-label={night ? 'Switch to day view' : 'Switch to night view'}
+            aria-pressed={night}
+          >
+            {night ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+            <span>{night ? 'Day' : 'Night'}</span>
           </button>
           <button
+            type="button"
             className="theme-nav-btn"
-            onClick={() => onNavigate('home')}
-            aria-label="Exit to home menu"
+            onClick={() => {
+              stopChapterAudio();
+              onNavigate('home');
+            }}
           >
-            Exit
+            Home
           </button>
         </div>
       </header>
 
       <main className="exhibit-viewport">
-        {/* LEFT COLUMN: CURATED OBSERVATORY VIEWPORT & FILMSTRIP */}
+        {/* LEFT STAGE: OBSERVATORY IMAGERY & MULTI-WAVELENGTH FILTERS */}
         <section className="exhibit-stage" aria-label="Space Imagery">
           <div className="main-image-frame">
-            {activeImage?.image_url ? (
+            {activeImage?.image_url && !stageImageFailed ? (
               <img
                 src={activeImage.image_url}
                 alt={activeImage.title}
                 className={`stage-photo filter-${spectralFilter}`}
+                onError={() => setStageImageFailed(true)}
               />
             ) : (
-              <div className="photo-placeholder">Image unavailable</div>
+              <div className="photo-placeholder">
+                <span>Observatory plate temporarily unavailable</span>
+              </div>
             )}
 
             <button
+              ref={expandTriggerRef}
+              type="button"
               className="expand-btn"
-              onClick={() => setIsModalOpen(true)}
-              aria-label="Inspect high resolution image"
+              onClick={() => openLightbox(null)}
+              title="Inspect fullscreen (F)"
+              aria-label="Inspect image fullscreen"
             >
-              <Expand size={15} />
+              <Expand size={15} aria-hidden="true" />
             </button>
 
             <div className="photo-scrim">
@@ -517,22 +633,16 @@ export default function DeepDiveView({ onNavigate }) {
             </div>
           </div>
 
-          {/* SPECTRAL WAVELENGTH BAND BAR */}
-          <div className="spectral-bar" aria-label="Observatory Spectral Band">
-            <span className="spectral-label"><Radio size={11} /> Spectral Band</span>
+          <div className="spectral-bar" role="group" aria-label="Observatory Spectral Band">
+            <span className="spectral-label"><Radio size={11} aria-hidden="true" /> Spectral Band</span>
             <div className="spectral-chips">
-              {[
-                { id: 'natural', label: 'Natural' },
-                { id: 'infrared', label: 'Infrared' },
-                { id: 'xray', label: 'X-Ray' },
-                { id: 'radio', label: 'Radio' },
-                { id: 'contrast', label: 'High-Pass' },
-              ].map(band => (
+              {SPECTRAL_BANDS.map((band) => (
                 <button
+                  type="button"
                   key={band.id}
                   className={`spectral-chip ${spectralFilter === band.id ? 'active' : ''}`}
+                  aria-pressed={spectralFilter === band.id}
                   onClick={() => setSpectralFilter(band.id)}
-                  title={`Simulated ${band.label} band`}
                 >
                   {band.label}
                 </button>
@@ -540,15 +650,16 @@ export default function DeepDiveView({ onNavigate }) {
             </div>
           </div>
 
-          {/* FILMSTRIP THUMBNAILS CAROUSEL */}
           <div className="filmstrip-bar" aria-label="Image gallery">
             <div className="filmstrip-track">
               {currentImages.map((img, idx) => (
                 <button
-                  key={img.id || idx}
+                  type="button"
+                  key={img.id}
                   className={`filmstrip-thumb ${idx === activeImageIndex ? 'active' : ''}`}
+                  aria-pressed={idx === activeImageIndex}
                   onClick={() => setActiveImageIndex(idx)}
-                  aria-label={`View photo ${idx + 1}: ${img.title}`}
+                  title={img.title}
                 >
                   <img src={img.image_url} alt={img.title} />
                 </button>
@@ -566,121 +677,147 @@ export default function DeepDiveView({ onNavigate }) {
                 <a
                   href={activeImage.source_url}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="source-link"
                 >
-                  NASA Archive <ExternalLink size={11} />
+                  <span>Source</span>
+                  <ExternalLink size={11} aria-hidden="true" />
                 </a>
               )}
             </div>
           </div>
         </section>
 
-        {/* RIGHT COLUMN: CHAPTER NARRATIVES, LAB & KEY DATA */}
-        <section className="exhibit-editorial" aria-label="Topic Notes and Spoken Narrative">
-          {/* VIEW MODE SELECTOR: DOSSIER vs INTERACTIVE LAB */}
+        {/* RIGHT EDITORIAL: CHAPTERS, INTERACTIVE LABS & FULL VOICE AI */}
+        <section className="exhibit-editorial" aria-label="Exhibit Notes, Simulation Lab, and Live AI">
           <div className="view-mode-bar">
-            <div className="view-mode-selector">
+            <div className="view-mode-selector" role="tablist" aria-label="Exhibit mode">
               <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'notes'}
                 className={`view-mode-btn ${viewMode === 'notes' ? 'active' : ''}`}
                 onClick={() => setViewMode('notes')}
               >
-                <Layers size={13} />
-                <span>Research Dossier</span>
+                <BookOpen size={13} aria-hidden="true" />
+                <span>Exhibit Notes</span>
               </button>
               <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'lab'}
                 className={`view-mode-btn ${viewMode === 'lab' ? 'active' : ''}`}
                 onClick={() => setViewMode('lab')}
               >
-                <Sliders size={13} />
+                <Sliders size={13} aria-hidden="true" />
                 <span>Interactive Lab</span>
+              </button>
+            </div>
+
+            <div className="voice-audio-controls">
+              {(isPlayingAudio || audioCurrentTime > 0) && (
+                <button
+                  type="button"
+                  className="audio-rewind-btn"
+                  onClick={() => rewindAudio(10)}
+                  title="Rewind chapter audio 10 seconds"
+                  aria-label="Rewind 10 seconds"
+                >
+                  <RotateCcw size={12} aria-hidden="true" />
+                  <span>-10s</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                className={`auto-tour-btn ${autoTour ? 'active' : ''}`}
+                aria-pressed={autoTour}
+                onClick={() => setAutoTour((v) => !v)}
+                title="Automatically advance to next chapter after narration"
+              >
+                <span>{autoTour ? 'Tour On' : 'Auto Tour'}</span>
+              </button>
+
+              <button
+                type="button"
+                className={`audio-toggle-btn ${isPlayingAudio ? 'playing' : ''}`}
+                onClick={() => {
+                  if (isPlayingAudio || audioLoading) {
+                    stopChapterAudio();
+                    setAutoTour(false);
+                  } else if (currentChapter) {
+                    speakChapterText(currentChapter.spokenText);
+                  }
+                }}
+              >
+                {isPlayingAudio ? (
+                  <>
+                    <Square size={12} fill="currentColor" aria-hidden="true" />
+                    <span>Stop Audio</span>
+                  </>
+                ) : audioLoading ? (
+                  <>
+                    <span className="audio-loading-dot" />
+                    <span>Loading…</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 size={14} aria-hidden="true" />
+                    <span>Listen</span>
+                  </>
+                )}
               </button>
             </div>
           </div>
 
-          {/* CHAPTER NAVIGATION TABS */}
-          <div className="chapter-tabs" role="tablist">
-            {currentTopic.chapters.map((ch, idx) => (
-              <button
-                key={ch.id}
-                role="tab"
-                aria-selected={idx === activeChapterIndex}
-                className={`chapter-tab ${idx === activeChapterIndex ? 'active' : ''}`}
-                onClick={() => {
-                  stopAudioPlayback();
-                  setActiveChapterIndex(idx);
-                }}
-              >
-                <span className="tab-num">0{idx + 1}</span>
-                <span className="tab-title">{ch.shortTitle}</span>
-              </button>
-            ))}
-          </div>
+          {viewMode === 'notes' && (
+            <div className="chapter-tabs" role="tablist" aria-label="Exhibit chapters">
+              {currentTopic.chapters.map((ch, idx) => (
+                <button
+                  type="button"
+                  key={ch.id}
+                  role="tab"
+                  aria-selected={idx === activeChapterIndex}
+                  className={`chapter-tab ${idx === activeChapterIndex ? 'active' : ''}`}
+                  onClick={() => {
+                    stopChapterAudio();
+                    setAutoTour(false);
+                    setActiveChapterIndex(idx);
+                  }}
+                >
+                  <span className="tab-num">0{idx + 1}</span>
+                  <span className="tab-title">{ch.shortTitle}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {viewMode === 'notes' ? (
-            /* ACTIVE CHAPTER CARD */
             <div className="chapter-content-pane">
               <div className="chapter-header">
                 <h2>{currentChapter?.title}</h2>
-                <div className="voice-audio-controls">
-                  {isPlayingAudio && (
-                    <button
-                      className="audio-rewind-btn"
-                      onClick={() => rewindAudio(10)}
-                      title="Rewind 10 seconds"
-                    >
-                      <RotateCcw size={11} />
-                      <span>-10s</span>
-                    </button>
-                  )}
-                  <button
-                    className={`auto-tour-btn ${autoTour ? 'active' : ''}`}
-                    onClick={() => setAutoTour(v => !v)}
-                    title={autoTour ? 'Auto tour enabled: will play all chapters sequentially' : 'Enable sequential tour'}
-                  >
-                    <Sparkles size={11} />
-                    <span>Auto Tour</span>
-                  </button>
-                  <button
-                    className={`audio-toggle-btn ${isPlayingAudio ? 'playing' : ''}`}
-                    onClick={() => {
-                      if (isPlayingAudio) {
-                        stopAudioPlayback();
-                      } else {
-                        speakChapterText(currentChapter?.spokenText);
-                      }
-                    }}
-                    aria-label={isPlayingAudio ? 'Stop narration' : 'Listen to narration'}
-                  >
-                    {audioLoading ? (
-                      <span className="audio-loading-dot" />
-                    ) : isPlayingAudio ? (
-                      <>
-                        <Square size={11} fill="currentColor" />
-                        <span>Stop</span>
-                        <span className="audio-time-stamp">
-                          {formatTime(audioCurrentTime)} / {formatTime(audioDuration)}
-                        </span>
-                        <span className="audio-wave-anim">
-                          <span /><span /><span />
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <Volume2 size={13} />
-                        <span>Listen</span>
-                      </>
+                {isPlayingAudio && (
+                  <div className="audio-progress-inline" aria-live="off">
+                    {audioDuration > 0 && (
+                      <span className="audio-time-stamp">
+                        {formatTime(audioCurrentTime)} / {formatTime(audioDuration)}
+                      </span>
                     )}
-                  </button>
-                </div>
+                    <span className="audio-wave-anim" aria-hidden="true">
+                      <i /><i /><i /><i />
+                    </span>
+                  </div>
+                )}
               </div>
 
-              {/* SPOKEN NARRATIVE PARAGRAPH */}
+              {chapterTtsError && (
+                <p className="inline-error" role="status">{chapterTtsError}</p>
+              )}
+
               <p className="chapter-narrative">{currentChapter?.spokenText}</p>
 
-              {/* KEY DATA / RESEARCH FINDINGS */}
               <div className="chapter-key-points">
-                <span className="key-points-heading">Key Observations & Data</span>
+                <span className="key-points-heading">Key Observations &amp; Data</span>
                 <ul className="key-points-list">
                   {currentChapter?.dossier.map((point, i) => (
                     <li key={i} className="key-point-item">
@@ -691,96 +828,232 @@ export default function DeepDiveView({ onNavigate }) {
                 </ul>
               </div>
 
-              {/* LIVE CONVERSATION STREAM / Q&A FEED */}
-              {qnaHistory.length > 0 && (
-                <div className="qna-feed">
-                  {qnaHistory.slice(-2).map((item, idx) => (
-                    <div key={idx} className={`qna-bubble ${item.role}`}>
-                      <span className="qna-speaker">{item.role === 'user' ? 'Question' : 'AstroSage'}</span>
-                      <p>{item.text}</p>
-                    </div>
-                  ))}
-                  {isAnswering && (
-                    <div className="qna-bubble assistant streaming">
-                      <span className="qna-speaker">AstroSage</span>
-                      <p>{transcript || 'Searching astrophysics catalog…'}</p>
-                    </div>
-                  )}
-                </div>
-              )}
+              <div className="chapter-step-nav">
+                <button
+                  type="button"
+                  className="chapter-step-btn"
+                  disabled={activeChapterIndex === 0}
+                  onClick={() => {
+                    stopChapterAudio();
+                    setAutoTour(false);
+                    setActiveChapterIndex((i) => Math.max(0, i - 1));
+                  }}
+                >
+                  <ChevronLeft size={14} aria-hidden="true" />
+                  <span>Previous Chapter</span>
+                </button>
+                <span className="chapter-step-counter">
+                  Chapter {activeChapterIndex + 1} of {currentTopic.chapters.length}
+                </span>
+                <button
+                  type="button"
+                  className="chapter-step-btn"
+                  disabled={activeChapterIndex >= currentTopic.chapters.length - 1}
+                  onClick={() => {
+                    stopChapterAudio();
+                    setAutoTour(false);
+                    setActiveChapterIndex((i) => Math.min(currentTopic.chapters.length - 1, i + 1));
+                  }}
+                >
+                  <span>Next Chapter</span>
+                  <ChevronRight size={14} aria-hidden="true" />
+                </button>
+              </div>
             </div>
           ) : (
             <div className="chapter-content-pane lab-container-pane">
-              <TopicInteractiveLab topicId={selectedTopicId} />
+              <TopicInteractiveLab
+                topicId={currentTopic.id}
+                onAskQuestion={handleAskPrompt}
+                connected={connected}
+              />
             </div>
           )}
 
-          {/* BOTTOM DOCK: SPEECH & TEXT INPUT & KEYBOARD SHORTCUTS */}
-          <div className="editorial-dock">
-            <form onSubmit={handleSendText} className="dock-form">
-              <input
-                type="text"
-                value={textInput}
-                onChange={(e) => setTextInput(e.target.value)}
-                placeholder={`Ask about ${currentTopic.title.toLowerCase()}…`}
-                className="dock-input"
-              />
-              <button
-                type="button"
-                className={`dock-mic-btn ${micActive ? 'recording' : ''}`}
-                onClick={toggleMic}
-                aria-label={micActive ? 'Stop listening' : 'Start microphone'}
-                title={micActive ? 'Mute' : 'Voice input'}
-              >
-                {micActive ? <MicOff size={15} /> : <Mic size={15} />}
-              </button>
-              <button
-                type="submit"
-                className="dock-send-btn"
-                disabled={!textInput.trim()}
-              >
-                Ask
-              </button>
-            </form>
-            <div className="dock-status-bar">
-              <div className="dock-status-left">
-                {micActive && <span className="mic-active-tag">Listening…</span>}
-                {isPlayingAudio && (
-                  <button className="dock-stop-btn" onClick={stopAudioPlayback}>
-                    <Square size={9} fill="currentColor" /> Stop audio
+          {/* FULL-PARITY INTERACTIVE AI SECTION */}
+          <div className="editorial-qna-section">
+            <div className="qna-section-bar">
+              <span className="qna-section-title">
+                <Layers size={12} aria-hidden="true" />
+                Ask AstroSage · Exhibit Guide
+              </span>
+              <div className="qna-bar-actions">
+                {(clearedMessages || localClearedHistory) && (
+                  <button type="button" className="qna-util-btn" onClick={handleUndoQna}>
+                    Undo clear
+                  </button>
+                )}
+                {messages.length > 0 && (
+                  <button type="button" className="qna-util-btn" onClick={handleClearQna}>
+                    <Trash2 size={11} aria-hidden="true" />
+                    <span>Clear</span>
                   </button>
                 )}
               </div>
-              <span className="keyboard-hints">
-                [1–4] Chapters · [Space] Voice · [← →] Photos · [T] Lab · [F] Fullscreen
-              </span>
+            </div>
+
+            {!hasVisibleQna ? (
+              starterPrompts.length > 0 && (
+                <div className="qna-starters" role="group" aria-label="Suggested exhibit questions">
+                  {starterPrompts.map((prompt) => (
+                    <button
+                      type="button"
+                      key={prompt}
+                      className="qna-starter-chip"
+                      disabled={!connected}
+                      onClick={() => handleAskPrompt(prompt)}
+                    >
+                      <Sparkles size={11} aria-hidden="true" />
+                      <span>{prompt}</span>
+                    </button>
+                  ))}
+                </div>
+              )
+            ) : (
+              <div ref={qnaFeedRef} className="qna-feed" aria-live="polite">
+                {messages.map((item, idx) => (
+                  <div key={`${item.role}-${idx}`} className={`qna-bubble ${item.role}`}>
+                    <div className="qna-bubble-head">
+                      <span className="qna-speaker">{item.role === 'user' ? 'Question' : 'AstroSage'}</span>
+                      {item.role === 'assistant' && item.text && (
+                        <button
+                          type="button"
+                          className="qna-replay-btn"
+                          onClick={() => speakChapterText(item.text, { isReplay: true })}
+                          aria-label="Listen to this reply again"
+                        >
+                          <Volume2 size={11} aria-hidden="true" />
+                          <span>Listen</span>
+                        </button>
+                      )}
+                    </div>
+                    <p>{item.text}</p>
+                    {item.role === 'assistant' && item.visual?.image_url && (
+                      <QnaVisualThumb visual={item.visual} onInspect={(vis) => openLightbox(vis)} />
+                    )}
+                  </div>
+                ))}
+                {(isStreaming || streamingText) && (
+                  <div className="qna-bubble assistant streaming">
+                    <div className="qna-bubble-head">
+                      <span className="qna-speaker">AstroSage</span>
+                    </div>
+                    <p>
+                      {streamingText || 'Thinking…'}
+                      <span className="typing-mark" aria-hidden="true" />
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="editorial-dock">
+              <AcousticDock
+                variant="compact"
+                inputId="deepdive-question"
+                inputLabel={`Ask about ${currentTopic.title}`}
+                voiceModeId="deepdive-voice-mode"
+                placeholder={`Ask by voice or text about ${currentChapter?.shortTitle || currentTopic.title}…`}
+                voiceMode={voiceMode}
+                onVoiceMode={changeVoiceMode}
+                onManualRecord={manualRecord}
+                onCommitTurn={commitCurrentTurn}
+                voiceNotice={voiceNotice}
+                onSpeechSetup={() => setShowSpeechSetup(true)}
+                isActive={isActive}
+                appState={appState}
+                onToggle={toggleAssistant}
+                onInterrupt={bargeIn}
+                stream={stream}
+                audioContext={audioContext}
+                textInput={textInput}
+                setTextInput={setTextInput}
+                onSendText={sendTextQuery}
+                connected={connected}
+                error={error}
+                extraBusy={isPlayingAudio || audioLoading}
+                extraStatusHint={
+                  isPlayingAudio
+                    ? 'Chapter narration active · Tap Stop or ask a question'
+                    : isActive
+                      ? 'Microphone listening for exhibit questions'
+                      : 'Space audio · 1–4 chapters · T lab · F expand'
+                }
+              />
             </div>
           </div>
         </section>
       </main>
 
-      {/* FULL-VIEWPORT MODAL LIGHTBOX */}
-      {isModalOpen && (
-        <dialog className="deepdive-lightbox" open>
-          <div className="lightbox-chrome">
-            <div className="lightbox-title">
-              <h2>{activeImage?.title}</h2>
-              <span>{activeImage?.agency || activeImage?.observatory}</span>
-            </div>
+      {showSpeechSetup && <SpeechSetup onClose={() => setShowSpeechSetup(false)} />}
+
+      <dialog
+        ref={lightboxDialogRef}
+        className="deepdive-lightbox"
+        aria-label={lightboxVisual?.title || 'Inspect observatory imagery'}
+        onCancel={(e) => {
+          e.preventDefault();
+          closeLightbox();
+        }}
+        onClick={(e) => {
+          if (e.target === lightboxDialogRef.current) {
+            closeLightbox();
+          }
+        }}
+      >
+        <div className="lightbox-chrome">
+          <div className="lightbox-title">
+            <h2>{lightboxVisual?.title || currentTopic.title}</h2>
+            <span>
+              {lightboxVisual?.agency || lightboxVisual?.observatory}
+              {!lightboxOverrideVisual && spectralFilter !== 'natural' ? ` · ${spectralFilter.toUpperCase()} BAND` : ''}
+            </span>
+          </div>
+          <div className="lightbox-actions">
+            {!lightboxOverrideVisual && currentImages.length > 1 && (
+              <div className="lightbox-nav">
+                <button
+                  type="button"
+                  className="lightbox-nav-btn"
+                  onClick={() => setActiveImageIndex((i) => (i > 0 ? i - 1 : currentImages.length - 1))}
+                  aria-label="Previous image"
+                >
+                  <ChevronLeft size={16} aria-hidden="true" />
+                </button>
+                <span className="lightbox-counter">
+                  {activeImageIndex + 1} / {currentImages.length}
+                </span>
+                <button
+                  type="button"
+                  className="lightbox-nav-btn"
+                  onClick={() => setActiveImageIndex((i) => (i < currentImages.length - 1 ? i + 1 : 0))}
+                  aria-label="Next image"
+                >
+                  <ChevronRight size={16} aria-hidden="true" />
+                </button>
+              </div>
+            )}
             <button
+              type="button"
               className="lightbox-close"
-              onClick={() => setIsModalOpen(false)}
-              aria-label="Close modal image"
+              onClick={closeLightbox}
+              aria-label="Close fullscreen viewer"
             >
-              <X size={24} />
+              <X size={20} aria-hidden="true" />
             </button>
           </div>
-          <div className="lightbox-body">
-            <img src={activeImage?.image_url} alt={activeImage?.title} className="lightbox-image" />
-          </div>
-          <p className="lightbox-caption">{activeImage?.caption}</p>
-        </dialog>
-      )}
+        </div>
+        <div className="lightbox-body">
+          {lightboxSrc && (
+            <img
+              src={lightboxSrc}
+              alt={lightboxVisual?.title || 'Observatory photograph'}
+              className={`lightbox-image ${lightboxFilterClass}`.trim()}
+            />
+          )}
+        </div>
+        <p className="lightbox-caption">{lightboxVisual?.caption}</p>
+      </dialog>
     </div>
   );
 }

@@ -1,0 +1,150 @@
+"""Cross-platform Windows runtime, dependency, and STT compatibility tests."""
+import ast
+import importlib.util
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import numpy as np
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+ROOT_DIR = BACKEND_DIR.parent
+DESKTOP_DIR = ROOT_DIR / "desktop"
+
+
+def _parse_req_names(req_path: Path) -> set[str]:
+    names = set()
+    for line in req_path.read_text(encoding="utf-8").splitlines():
+        clean = line.split("#", 1)[0].strip()
+        if not clean:
+            continue
+        pkg = clean.split("=", 1)[0].split(">", 1)[0].split("<", 1)[0].split("~", 1)[0].split("[", 1)[0]
+        names.add(pkg.strip().lower().replace("_", "-"))
+    return names
+
+
+class TestWindowsDependencies(unittest.TestCase):
+    def test_windows_requirements_cover_all_backend_runtime_imports(self):
+        reqs = _parse_req_names(BACKEND_DIR / "requirements-windows.txt")
+        expected = {
+            "fastapi",
+            "uvicorn",
+            "websockets",
+            "httpx",
+            "numpy",
+            "scipy",
+            "soundfile",
+            "kokoro-onnx",
+            "espeakng-loader",
+            "onnxruntime",
+            "faster-whisper",
+            "certifi",
+            "feedparser",
+            "qrcode",
+            "pillow",
+            "reportlab",
+        }
+        missing = sorted(expected - reqs)
+        self.assertEqual(missing, [], f"Missing Windows dependencies: {missing}")
+
+    def test_requirements_windows_pins_kokoro_04x_compatible_with_espeakng_loader(self):
+        text = (BACKEND_DIR / "requirements-windows.txt").read_text(encoding="utf-8")
+        self.assertIn("kokoro-onnx==0.4.7", text)
+
+
+class TestWindowsFasterWhisperFallback(unittest.TestCase):
+    def _voiced_audio(self):
+        t = np.linspace(0.0, 0.8, 12800, endpoint=False, dtype=np.float32)
+        return (0.2 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+
+    def test_faster_whisper_uses_local_ct2_dir_when_model_bin_exists(self):
+        import stt
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ct2_dir = Path(tmp) / "whisper-ct2"
+            ct2_dir.mkdir()
+            (ct2_dir / "model.bin").write_bytes(b"ct2")
+
+            created = []
+
+            class FakeWhisperModel:
+                def __init__(self, model_name, device="cpu", compute_type="int8"):
+                    created.append((model_name, device, compute_type))
+
+                def transcribe(self, audio, **kwargs):
+                    seg = SimpleNamespace(
+                        text="Vera Rubin discovered dark matter evidence",
+                        avg_logprob=-0.2,
+                        no_speech_prob=0.05,
+                        compression_ratio=1.2,
+                    )
+                    return [seg], None
+
+            with patch.object(stt, "HAS_MLX", False), \
+                 patch.object(stt, "HAS_FASTER", True), \
+                 patch.object(stt, "_faster_model_instance", None), \
+                 patch.object(stt, "WhisperModel", FakeWhisperModel), \
+                 patch.object(stt, "speech_evidence", return_value={"valid": True, "speech": True}), \
+                 patch.dict(os.environ, {"ASTROSAGE_WHISPER_MODEL": str(ct2_dir)}, clear=False):
+                rec = stt.recognize_audio(self._voiced_audio())
+
+            self.assertEqual(created, [(str(ct2_dir), "cpu", "int8")])
+            self.assertEqual(rec.status, "accepted")
+            self.assertEqual(rec.text, "Vera Rubin discovered dark matter evidence")
+
+    def test_faster_whisper_avoids_crashing_on_mlx_weights_dir(self):
+        import stt
+
+        with tempfile.TemporaryDirectory() as tmp:
+            mlx_dir = Path(tmp) / "whisper-mlx"
+            mlx_dir.mkdir()
+            (mlx_dir / "weights.npz").write_bytes(b"mlx")
+
+            created = []
+
+            class FakeWhisperModel:
+                def __init__(self, model_name, device="cpu", compute_type="int8"):
+                    created.append(model_name)
+
+                def transcribe(self, audio, **kwargs):
+                    seg = SimpleNamespace(
+                        text="Black hole horizon",
+                        avg_logprob=-1.5,
+                        no_speech_prob=0.2,
+                        compression_ratio=1.1,
+                    )
+                    return [seg], None
+
+            with patch.object(stt, "HAS_MLX", False), \
+                 patch.object(stt, "HAS_FASTER", True), \
+                 patch.object(stt, "_faster_model_instance", None), \
+                 patch.object(stt, "WhisperModel", FakeWhisperModel), \
+                 patch.object(stt, "speech_evidence", return_value={"valid": True, "speech": True}), \
+                 patch.dict(os.environ, {"ASTROSAGE_WHISPER_MODEL": str(mlx_dir)}, clear=False):
+                rec = stt.recognize_audio(self._voiced_audio())
+
+            self.assertEqual(created, ["small.en"])
+            self.assertEqual(rec.status, "review")
+            self.assertEqual(rec.text, "Black hole horizon")
+
+
+class TestWindowsDesktopPackagingScripts(unittest.TestCase):
+    def test_main_cjs_protects_pyvenv_and_conditional_espeak_env(self):
+        main_js = (DESKTOP_DIR / "main.cjs").read_text(encoding="utf-8")
+        self.assertIn("pyvenv.cfg", main_js)
+        self.assertIn("phontab", main_js)
+        self.assertIn("PYTHONUTF8", main_js)
+
+    def test_stage_runtime_win_stages_ct2_whisper_win_python_and_ollama_libs(self):
+        script = (DESKTOP_DIR / "stage-runtime-win.py").read_text(encoding="utf-8")
+        self.assertIn("faster-whisper-small.en", script)
+        self.assertIn("python-build-standalone", script)
+        self.assertIn("ggml-base.dll", script)
+        self.assertNotIn("link_or_copy_tree(runtime_mac_whisper", script)
+
+
+if __name__ == "__main__":
+    unittest.main()

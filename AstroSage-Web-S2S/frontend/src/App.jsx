@@ -27,6 +27,15 @@ export default function App() {
     try { localStorage.setItem('astrosage-planetarium-theme', night ? 'night' : 'day'); } catch {}
   }, [night]);
 
+  useEffect(() => {
+    if (!showCallsignModal) return;
+    const handleEscape = (e) => {
+      if (e.key === 'Escape') setShowCallsignModal(false);
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [showCallsignModal]);
+
   const updateExplorerName = (name) => {
     const clean = (name || '').trim();
     setExplorerName(clean);
@@ -106,7 +115,7 @@ export default function App() {
               className="welcome-callsign-bar" 
               onSubmit={(e) => {
                 e.preventDefault();
-                updateExplorerName(tempCallsign || 'Stargazer');
+                updateExplorerName(tempCallsign.trim() || 'Stargazer');
                 setTempCallsign('');
               }}
             >
@@ -185,12 +194,23 @@ export default function App() {
     {/* Callsign Modal for Masthead Editing */}
     {showCallsignModal && (
       <div className="callsign-modal-backdrop" onClick={() => setShowCallsignModal(false)}>
-        <div className="callsign-modal-card swiss-frame" onClick={e => e.stopPropagation()}>
+        <div
+          className="callsign-modal-card swiss-frame"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="callsign-modal-title"
+          onClick={e => e.stopPropagation()}
+        >
           <div className="corner-tl" /><div className="corner-br" />
           <div className="modal-header">
-            <h3>Update Explorer Callsign</h3>
-            <button className="modal-close-btn" onClick={() => setShowCallsignModal(false)}>
-              <X size={18} />
+            <h3 id="callsign-modal-title">Update Explorer Callsign</h3>
+            <button
+              type="button"
+              className="modal-close-btn"
+              onClick={() => setShowCallsignModal(false)}
+              aria-label="Close modal"
+            >
+              <X size={16} />
             </button>
           </div>
           <form onSubmit={(e) => {
@@ -198,7 +218,7 @@ export default function App() {
             updateExplorerName(tempCallsign);
             setShowCallsignModal(false);
           }}>
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <div className="modal-input-group">
               <input
                 type="text"
                 className="modal-input"
@@ -207,19 +227,20 @@ export default function App() {
                 onChange={(e) => setTempCallsign(e.target.value)}
                 maxLength={24}
                 autoFocus
-                style={{ flex: 1 }}
+                aria-label="Explorer callsign"
               />
-              <VoiceNameButton 
-                onVoiceName={(spoken) => setTempCallsign(spoken)} 
-                title="Speak callsign" 
+              <VoiceNameButton
+                onVoiceName={(spoken) => setTempCallsign(spoken)}
+                title="Speak callsign"
               />
             </div>
-            <div className="modal-actions" style={{ marginTop: '12px' }}>
-              <button type="submit" className="swiss-btn-primary" style={{ padding: '8px 16px' }}>
-                Save Callsign
-              </button>
-              <button type="button" className="toolbar-btn" onClick={() => setShowCallsignModal(false)}>
+            <p className="modal-hint">Type or speak your callsign, or save empty to clear.</p>
+            <div className="modal-actions">
+              <button type="button" className="toolbar-btn modal-cancel-btn" onClick={() => setShowCallsignModal(false)}>
                 Cancel
+              </button>
+              <button type="submit" className="swiss-btn-primary modal-save-btn">
+                Save Callsign
               </button>
             </div>
           </form>

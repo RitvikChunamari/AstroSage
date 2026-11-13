@@ -45,6 +45,7 @@ voices-v1.0.bin
 *.exe
 **/desktop/runtime/
 **/desktop/release/
+**/desktop/.win-cache/
 **/cross_platform_portable/
 
 # Keep lightweight Silero VAD (2.3MB)

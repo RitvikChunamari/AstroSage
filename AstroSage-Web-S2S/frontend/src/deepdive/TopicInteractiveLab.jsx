@@ -1,10 +1,27 @@
 import React, { useState } from 'react';
-import { 
-  Zap, Clock, Compass, Activity, Shield, Sparkles, Orbit, Radio, 
-  Layers, Gauge, ArrowRight, CheckCircle2, AlertCircle 
+import {
+  Zap, Shield, Sparkles, Radio, Gauge, ArrowRight,
 } from 'lucide-react';
+import { computeBlackHoleMarkerPercent } from './deepDiveHelpers';
 
-export default function TopicInteractiveLab({ topicId }) {
+function LabAskFooter({ onAskQuestion, connected, prompt, label }) {
+  if (!onAskQuestion) return null;
+  return (
+    <div className="lab-ask-footer">
+      <button
+        type="button"
+        className="lab-ask-btn"
+        disabled={!connected}
+        onClick={() => onAskQuestion(prompt)}
+      >
+        <span>{label}</span>
+        <ArrowRight size={13} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+export default function TopicInteractiveLab({ topicId, onAskQuestion, connected = false }) {
   // 1. Black Holes State
   const [bhPreset, setBhPreset] = useState('sgrA');
   const [bhDistance, setBhDistance] = useState(2.0); // in Schwarzschild radii (Rs)
@@ -52,12 +69,14 @@ export default function TopicInteractiveLab({ topicId }) {
         </div>
 
         <div className="lab-control-group">
-          <label className="control-label">Target Black Hole</label>
+          <span className="control-label">Target Black Hole</span>
           <div className="segmented-control">
             {Object.keys(bhPresets).map(key => (
               <button
+                type="button"
                 key={key}
                 className={`segment-btn ${bhPreset === key ? 'active' : ''}`}
+                aria-pressed={bhPreset === key}
                 onClick={() => setBhPreset(key)}
               >
                 {bhPresets[key].name}
@@ -68,10 +87,11 @@ export default function TopicInteractiveLab({ topicId }) {
 
         <div className="lab-control-group">
           <div className="control-label-row">
-            <label className="control-label">Observer Distance ({bhDistance.toFixed(1)}× Schwarzschild Radius)</label>
+            <label className="control-label" htmlFor="lab-bh-distance">Observer Distance ({bhDistance.toFixed(1)}× Schwarzschild Radius)</label>
             <span className="control-value-tag">{bhDistance <= 1.5 ? 'Inside Photon Sphere' : bhDistance <= 3 ? 'Ergosphere Zone' : 'Stable Orbit'}</span>
           </div>
           <input
+            id="lab-bh-distance"
             type="range"
             min="1.1"
             max="8.0"
@@ -105,10 +125,10 @@ export default function TopicInteractiveLab({ topicId }) {
             <span className="horizon-tag">Horizon</span>
           </div>
           <div className="photon-sphere-ring" style={{ width: '72px', height: '72px' }} title="Photon Sphere (1.5 Rs)" />
-          <div 
+          <div
             className="observer-marker"
-            style={{ 
-              left: `calc(50% + ${Math.min(180, bhDistance * 24)}px)` 
+            style={{
+              left: `${computeBlackHoleMarkerPercent(bhDistance)}%`,
             }}
             title={`Observer at ${bhDistance.toFixed(1)} Rs`}
           >
@@ -116,6 +136,12 @@ export default function TopicInteractiveLab({ topicId }) {
             <span className="observer-text">Observer ({bhDistance.toFixed(1)} Rs)</span>
           </div>
         </div>
+        <LabAskFooter
+          onAskQuestion={onAskQuestion}
+          connected={connected}
+          prompt={`At ${bhDistance.toFixed(1)} Schwarzschild radii from ${currentBh.name}, why is time dilation ${dilationRatio.toFixed(2)}x?`}
+          label={`Ask AstroSage about ${currentBh.name} at ${bhDistance.toFixed(1)} Rs`}
+        />
       </div>
     );
   }
@@ -187,25 +213,31 @@ export default function TopicInteractiveLab({ topicId }) {
 
         <div className="lab-control-group">
           <div className="control-label-row">
-            <label className="control-label">Cosmic Epoch: <strong>{currentEpoch.name}</strong></label>
+            <label className="control-label" htmlFor="lab-cosmos-epoch">Cosmic Epoch: <strong>{currentEpoch.name}</strong></label>
             <span className="control-value-tag">{currentEpoch.time}</span>
           </div>
           <input
+            id="lab-cosmos-epoch"
             type="range"
             min="0"
             max="5"
             step="1"
             value={epochIndex}
-            onChange={(e) => setEpochIndex(parseInt(e.target.value))}
+            onChange={(e) => setEpochIndex(parseInt(e.target.value, 10))}
             className="lab-slider"
           />
-          <div className="slider-ticks">
-            <span>Inflation</span>
-            <span>Nuclei</span>
-            <span>CMB</span>
-            <span>Dawn</span>
-            <span>Web</span>
-            <span>Today</span>
+          <div className="slider-ticks" role="group" aria-label="Jump to cosmic epoch">
+            {['Inflation', 'Nuclei', 'CMB', 'Dawn', 'Web', 'Today'].map((tick, idx) => (
+              <button
+                key={tick}
+                type="button"
+                className={`tick-btn ${epochIndex === idx ? 'active' : ''}`}
+                aria-pressed={epochIndex === idx}
+                onClick={() => setEpochIndex(idx)}
+              >
+                {tick}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -230,6 +262,12 @@ export default function TopicInteractiveLab({ topicId }) {
         <div className="lab-epoch-detail">
           <p>{currentEpoch.desc}</p>
         </div>
+        <LabAskFooter
+          onAskQuestion={onAskQuestion}
+          connected={connected}
+          prompt={`Explain what happened during the ${currentEpoch.name} cosmic epoch (${currentEpoch.time}).`}
+          label={`Ask AstroSage about ${currentEpoch.name}`}
+        />
       </div>
     );
   }
@@ -285,12 +323,14 @@ export default function TopicInteractiveLab({ topicId }) {
         </div>
 
         <div className="lab-control-group">
-          <label className="control-label">Candidate Astrobiology World</label>
+          <span className="control-label">Candidate Astrobiology World</span>
           <div className="segmented-control">
             {Object.keys(worlds).map(key => (
               <button
+                type="button"
                 key={key}
                 className={`segment-btn ${worldId === key ? 'active' : ''}`}
+                aria-pressed={worldId === key}
                 onClick={() => setWorldId(key)}
               >
                 {worlds[key].name}
@@ -300,28 +340,36 @@ export default function TopicInteractiveLab({ topicId }) {
         </div>
 
         <div className="lab-control-group">
-          <label className="control-label">Atmospheric Chemical Signatures (Spectroscopy Detection)</label>
+          <span className="control-label">Atmospheric Chemical Signatures (Spectroscopy Detection)</span>
           <div className="checkbox-toggles-row">
             <button
+              type="button"
               className={`gas-chip ${gases.h2o ? 'active' : ''}`}
+              aria-pressed={gases.h2o}
               onClick={() => setGases(prev => ({ ...prev, h2o: !prev.h2o }))}
             >
               H₂O (Water Vapor)
             </button>
             <button
+              type="button"
               className={`gas-chip ${gases.ch4 ? 'active' : ''}`}
+              aria-pressed={gases.ch4}
               onClick={() => setGases(prev => ({ ...prev, ch4: !prev.ch4 }))}
             >
               CH₄ (Methane)
             </button>
             <button
+              type="button"
               className={`gas-chip ${gases.o2 ? 'active' : ''}`}
+              aria-pressed={gases.o2}
               onClick={() => setGases(prev => ({ ...prev, o2: !prev.o2 }))}
             >
               O₂ / O₃ (Oxygen/Ozone)
             </button>
             <button
+              type="button"
               className={`gas-chip ${gases.co2 ? 'active' : ''}`}
+              aria-pressed={gases.co2}
               onClick={() => setGases(prev => ({ ...prev, co2: !prev.co2 }))}
             >
               CO₂ (Carbon Dioxide)
@@ -354,11 +402,17 @@ export default function TopicInteractiveLab({ topicId }) {
             </div>
           ) : (
             <div className="biosig-msg">
-              <Shield size={16} />
+              <Shield size={16} aria-hidden="true" />
               <span>Gases present can be produced purely by volcanic, hydrothermal, or photochemical abiotic processes.</span>
             </div>
           )}
         </div>
+        <LabAskFooter
+          onAskQuestion={onAskQuestion}
+          connected={connected}
+          prompt={`How does JWST or future spectroscopy test ${currentWorld.name} for biosignatures?`}
+          label={`Ask AstroSage about ${currentWorld.name}`}
+        />
       </div>
     );
   }
@@ -416,12 +470,14 @@ export default function TopicInteractiveLab({ topicId }) {
         </div>
 
         <div className="lab-control-group">
-          <label className="control-label">Select CU Mission or Scientific Breakthrough</label>
+          <span className="control-label">Select CU Mission or Scientific Breakthrough</span>
           <div className="segmented-control vertical-wrap">
             {Object.keys(missions).map(key => (
               <button
+                type="button"
                 key={key}
                 className={`segment-btn ${cuMission === key ? 'active' : ''}`}
+                aria-pressed={cuMission === key}
                 onClick={() => setCuMission(key)}
               >
                 {missions[key].title}
@@ -446,6 +502,12 @@ export default function TopicInteractiveLab({ topicId }) {
         <div className="lab-epoch-detail">
           <p><strong>Historic Contribution:</strong> {currentMission.achievement}</p>
         </div>
+        <LabAskFooter
+          onAskQuestion={onAskQuestion}
+          connected={connected}
+          prompt={`Tell me more about ${currentMission.title} at ${currentMission.institute}.`}
+          label={`Ask AstroSage about ${currentMission.title}`}
+        />
       </div>
     );
   }
@@ -484,12 +546,14 @@ export default function TopicInteractiveLab({ topicId }) {
         </div>
 
         <div className="lab-control-group">
-          <label className="control-label">Destination</label>
+          <span className="control-label">Destination</span>
           <div className="segmented-control">
             {Object.keys(destinations).map(key => (
               <button
+                type="button"
                 key={key}
                 className={`segment-btn ${destination === key ? 'active' : ''}`}
+                aria-pressed={destination === key}
                 onClick={() => setDestination(key)}
               >
                 {destinations[key].name}
@@ -499,12 +563,14 @@ export default function TopicInteractiveLab({ topicId }) {
         </div>
 
         <div className="lab-control-group">
-          <label className="control-label">Propulsion Technology</label>
+          <span className="control-label">Propulsion Technology</span>
           <div className="segmented-control">
             {Object.keys(propulsions).map(key => (
               <button
+                type="button"
                 key={key}
                 className={`segment-btn ${propulsion === key ? 'active' : ''}`}
+                aria-pressed={propulsion === key}
                 onClick={() => setPropulsion(key)}
               >
                 {propulsions[key].name}
@@ -530,6 +596,12 @@ export default function TopicInteractiveLab({ topicId }) {
             <span className="readout-sub">Rocket equation penalty</span>
           </div>
         </div>
+        <LabAskFooter
+          onAskQuestion={onAskQuestion}
+          connected={connected}
+          prompt={`Why does ${currentProp.name} reach ${currentDest.name} in ${flightTime}?`}
+          label={`Ask AstroSage about ${currentProp.name} to ${currentDest.name}`}
+        />
       </div>
     );
   }
@@ -548,16 +620,20 @@ export default function TopicInteractiveLab({ topicId }) {
         </div>
 
         <div className="lab-control-group">
-          <label className="control-label">Hemisphere View</label>
+          <span className="control-label">Hemisphere View</span>
           <div className="segmented-control">
             <button
+              type="button"
               className={`segment-btn ${!isFar ? 'active' : ''}`}
+              aria-pressed={!isFar}
               onClick={() => setMoonHemisphere('nearside')}
             >
               Near Side (Earth-Facing)
             </button>
             <button
+              type="button"
               className={`segment-btn ${isFar ? 'active' : ''}`}
+              aria-pressed={isFar}
               onClick={() => setMoonHemisphere('farside')}
             >
               Far Side (Radio Sanctuary)
@@ -596,6 +672,14 @@ export default function TopicInteractiveLab({ topicId }) {
             )}
           </p>
         </div>
+        <LabAskFooter
+          onAskQuestion={onAskQuestion}
+          connected={connected}
+          prompt={isFar
+            ? 'Why is the lunar far side radio-quiet for 21-cm cosmology?'
+            : 'Why does the near side of the Moon have large dark basalt maria while the far side does not?'}
+          label={isFar ? 'Ask AstroSage about Far Side radio astronomy' : 'Ask AstroSage about Near Side maria'}
+        />
       </div>
     );
   }

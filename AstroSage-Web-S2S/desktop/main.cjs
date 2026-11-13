@@ -25,7 +25,7 @@ function launch(executable, args, env, cwd) {
 function killChild(child, force = false) {
   if (!child || !child.pid) return;
   if (isWin) {
-    try { spawn('taskkill', ['/pid', String(child.pid), '/T', '/F']); } catch {}
+    try { spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch {}
   } else {
     try { process.kill(-child.pid, force ? 'SIGKILL' : 'SIGTERM'); } catch {
       try { child.kill(force ? 'SIGKILL' : 'SIGTERM'); } catch {}
@@ -82,7 +82,7 @@ async function start() {
     const espeakCandidate = isWin
       ? path.join(python, 'Lib', 'site-packages', 'espeakng_loader', 'espeak-ng-data')
       : path.join(python, 'lib', 'python3.14', 'site-packages', 'espeakng_loader', 'espeak-ng-data');
-    if (!fs.existsSync(speechData) && fs.existsSync(espeakCandidate)) {
+    if (!fs.existsSync(path.join(speechData, 'phontab')) && fs.existsSync(espeakCandidate)) {
       fs.cpSync(espeakCandidate, speechData, { recursive: true });
     }
     const ollamaPort = await port();
@@ -91,27 +91,46 @@ async function start() {
     const ollamaExec = isWin
       ? (fs.existsSync(path.join(runtime, 'ollama', 'ollama.exe')) ? path.join(runtime, 'ollama', 'ollama.exe') : (fs.existsSync(path.join(runtime, 'ollama.exe')) ? path.join(runtime, 'ollama.exe') : 'ollama'))
       : path.join(runtime, 'ollama', 'ollama');
-    const ollama = launch(ollamaExec, ['serve'], {
+    const ollamaEnv = {
       OLLAMA_HOST: `127.0.0.1:${ollamaPort}`, OLLAMA_MODELS: path.join(runtime, 'models'),
       OLLAMA_KEEP_ALIVE: '30m', OLLAMA_NO_CLOUD: '1', OLLAMA_NUM_PARALLEL: '1',
-    }, userData);
+    };
+    if (isWin && path.isAbsolute(ollamaExec)) {
+      const ollamaDir = path.dirname(ollamaExec);
+      const ollamaLibDir = path.join(ollamaDir, 'lib', 'ollama');
+      const ollamaVulkanDir = path.join(ollamaLibDir, 'vulkan');
+      ollamaEnv.PATH = [ollamaDir, ollamaLibDir, ollamaVulkanDir, process.env.PATH || ''].filter(Boolean).join(path.delimiter);
+    }
+    const ollama = launch(ollamaExec, ['serve'], ollamaEnv, userData);
     await ready(`${ollamaURL}/api/tags`, ollama);
     const backendPort = await port(); origin = `http://127.0.0.1:${backendPort}`;
     await status('Preparing speech and your planetarium…');
+    const standaloneWinPython = isWin && fs.existsSync(path.join(python, 'python.exe'));
+    const venvWinPython = path.join(python, 'venv', 'Scripts', 'python.exe');
+    const scriptsWinPython = path.join(python, 'Scripts', 'python.exe');
     const pythonExec = isWin
-      ? (fs.existsSync(path.join(python, 'python.exe')) ? path.join(python, 'python.exe') : (fs.existsSync(path.join(python, 'Scripts', 'python.exe')) ? path.join(python, 'Scripts', 'python.exe') : 'python'))
+      ? (standaloneWinPython ? path.join(python, 'python.exe') : (fs.existsSync(scriptsWinPython) ? scriptsWinPython : (fs.existsSync(venvWinPython) ? venvWinPython : 'python')))
       : path.join(python, 'bin', 'python3.14');
+    const hasBundledPython = !isWin ? fs.existsSync(pythonExec) : (standaloneWinPython || fs.existsSync(scriptsWinPython) || fs.existsSync(venvWinPython));
+    const hasPyvenvCfg = isWin && fs.existsSync(path.join(python, 'pyvenv.cfg'));
     const certFile = isWin
       ? path.join(python, 'Lib', 'site-packages', 'certifi', 'cacert.pem')
       : path.join(python, 'lib', 'python3.14', 'site-packages', 'certifi', 'cacert.pem');
     const engineEnv = {
-      PYTHONPATH: backend, PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONUNBUFFERED: '1',
+      PYTHONPATH: backend, PYTHONDONTWRITEBYTECODE: '1', PYTHONUNBUFFERED: '1',
+      PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8',
       ASTROSAGE_OLLAMA_URL: ollamaURL, ASTROSAGE_WHISPER_MODEL: path.join(runtime, 'whisper'),
-      ASTROSAGE_ESPEAK_DATA: speechData,
       ASTROSAGE_FRONTEND_DIR: path.join(runtime, 'frontend'), ASTROSAGE_DATA_DIR: cache,
       HF_HOME: path.join(cache, 'huggingface'), HF_HUB_OFFLINE: '1', TOKENIZERS_PARALLELISM: 'false',
     };
-    if (fs.existsSync(python)) engineEnv.PYTHONHOME = python;
+    if (fs.existsSync(path.join(speechData, 'phontab'))) engineEnv.ASTROSAGE_ESPEAK_DATA = speechData;
+    if (hasBundledPython) {
+      engineEnv.PYTHONNOUSERSITE = '1';
+      if (!hasPyvenvCfg) engineEnv.PYTHONHOME = python;
+      if (isWin) {
+        engineEnv.PATH = [python, path.join(python, 'DLLs'), path.join(python, 'Scripts'), process.env.PATH || ''].filter(Boolean).join(path.delimiter);
+      }
+    }
     if (fs.existsSync(certFile)) engineEnv.SSL_CERT_FILE = certFile;
 
     const engine = launch(pythonExec, ['-s', '-m', 'uvicorn', 'server:app', '--host', '127.0.0.1', '--port', String(backendPort)], engineEnv, backend);

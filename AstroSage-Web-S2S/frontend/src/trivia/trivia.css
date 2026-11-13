@@ -42,6 +42,7 @@
 }
 .welcome-callsign-bar:focus-within {
   border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .callsign-bar-tag {
   display: inline-flex;
@@ -53,6 +54,8 @@
   color: var(--muted);
   border-right: 1px solid var(--line);
   background-color: var(--surface);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .callsign-bar-input {
   background: transparent;
@@ -63,6 +66,25 @@
   padding: 0 12px;
   outline: none;
   width: 180px;
+  min-width: 0;
+  flex: 1;
+}
+.callsign-bar-input:focus,
+.callsign-bar-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.welcome-callsign-bar .voice-name-btn {
+  width: 36px;
+  height: 100%;
+  border: 0;
+  border-left: 1px solid var(--line);
+}
+.welcome-callsign-bar .voice-name-btn:hover {
+  border-color: var(--line);
+}
+.welcome-callsign-bar .voice-name-btn.listening {
+  border-left-color: var(--accent);
 }
 .callsign-bar-input::placeholder {
   color: var(--muted);
@@ -291,9 +313,6 @@
   gap: 20px;
   transition: border-color 0.2s ease;
 }
-.name-entry-card:focus-within {
-  border-color: var(--accent);
-}
 .name-entry-header {
   display: flex;
   flex-direction: column;
@@ -360,6 +379,24 @@
   font-size: 17px;
   font-weight: 500;
   outline: none;
+}
+.name-input-field:focus,
+.name-input-field:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.name-input-wrapper:has(.name-input-field:focus-visible),
+.name-input-wrapper:focus-within {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.name-input-wrapper .voice-name-btn {
+  width: 34px;
+  height: 34px;
+  border-color: transparent;
+}
+.name-input-wrapper .voice-name-btn:hover {
+  border-color: var(--line);
 }
 .name-input-field::placeholder {
   color: var(--muted);
@@ -618,22 +655,22 @@
   margin: 0;
 }
 
-/* 4 Difficulty Cards - Bigger & Readable */
+/* 5 Difficulty Cards - Single balanced Swiss row on desktop */
 .difficulty-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
 }
 .difficulty-card {
   position: relative;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 14px 16px;
+  padding: 12px 13px;
   border: 1.5px solid var(--line);
   background: var(--field);
   border-radius: 4px;
-  min-height: 94px;
+  min-height: 98px;
   cursor: pointer;
   text-align: left;
   transition: border-color 0.18s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.18s, transform 0.15s, box-shadow 0.18s;
@@ -656,21 +693,23 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
   width: 100%;
 }
 .diff-badge {
   display: inline-flex;
   align-items: center;
-  font-size: 10px;
+  font-size: 12px;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.05em;
   font-weight: 700;
-  padding: 2px 7px;
+  padding: 2px 6px;
   border: 1px solid var(--line);
   border-radius: 2px;
 }
 .diff-badge.diff-easy {
-  color: var(--positive);
+  color: #15803d;
   background: rgba(34, 197, 94, 0.08);
   border-color: rgba(34, 197, 94, 0.3);
 }
@@ -680,14 +719,34 @@
   border-color: rgba(140, 77, 25, 0.3);
 }
 .diff-badge.diff-hard {
-  color: #e06c75;
-  background: rgba(224, 108, 117, 0.08);
-  border-color: rgba(224, 108, 117, 0.3);
+  color: #b91c1c;
+  background: rgba(220, 38, 38, 0.08);
+  border-color: rgba(220, 38, 38, 0.3);
+}
+.diff-badge.diff-expert {
+  color: #6d28d9;
+  background: rgba(109, 40, 217, 0.08);
+  border-color: rgba(109, 40, 217, 0.3);
 }
 .diff-badge.diff-all {
   color: var(--accent);
   background: rgba(140, 77, 25, 0.08);
   border-color: rgba(140, 77, 25, 0.3);
+}
+:root[data-theme=night] .diff-badge.diff-easy {
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(74, 222, 128, 0.35);
+}
+:root[data-theme=night] .diff-badge.diff-hard {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.14);
+  border-color: rgba(248, 113, 113, 0.35);
+}
+:root[data-theme=night] .diff-badge.diff-expert {
+  color: #c4b5fd;
+  background: rgba(168, 85, 247, 0.16);
+  border-color: rgba(196, 181, 253, 0.38);
 }
 :root[data-theme=night] .diff-badge.diff-medium,
 :root[data-theme=night] .diff-badge.diff-all {
@@ -701,13 +760,19 @@
   font-variant-numeric: tabular-nums;
 }
 .diff-card-title {
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 650;
   letter-spacing: -0.015em;
   margin: 8px 0 0;
   color: var(--ink);
   transition: color 0.15s;
   line-height: 1.2;
+}
+.diff-card-desc {
+  font-size: 12px;
+  line-height: 1.35;
+  margin: 4px 0 0;
+  color: var(--muted);
 }
 .difficulty-card:hover .diff-card-title {
   color: var(--accent);
@@ -1395,12 +1460,6 @@
   text-align: center;
 }
 
-.diff-badge.diff-expert {
-  background: rgba(168, 85, 247, 0.15);
-  color: #c084fc;
-  border: 1px solid rgba(168, 85, 247, 0.35);
-}
-
 /* Question Display */
 .trivia-question {
   font-size: clamp(22px, 2.6vw, 34px);
@@ -1795,6 +1854,44 @@
 }
 
 /* Responsiveness & No-Scroll Layout */
+@media (max-width: 960px) {
+  .welcome-main {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  .welcome-intro {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 18px;
+  }
+  .welcome-callsign-bar {
+    width: 100%;
+    max-width: 100%;
+  }
+  .welcome-callsign-pill {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .experience-choices {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .experience-choice:nth-child(odd) {
+    border-left: 0;
+    padding-left: 0;
+  }
+  .experience-choice:nth-child(n+3) {
+    border-top: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 1100px) {
+  .difficulty-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
 @media (max-width: 900px) {
   .mode-grid {
     grid-template-columns: repeat(2, 1fr);
@@ -1802,11 +1899,46 @@
   .difficulty-grid {
     grid-template-columns: repeat(2, 1fr);
   }
+  .difficulty-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
   .completion-content-split {
     grid-template-columns: 1fr;
   }
   .trivia-options {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .callsign-bar-input,
+  .name-input-field {
+    font-size: 16px;
+  }
+  .name-entry-card {
+    padding: 22px 18px;
+  }
+  .name-action-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .setup-top-badge-row {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 600px) {
+  .experience-choices {
+    grid-template-columns: 1fr;
+  }
+  .experience-choice,
+  .experience-choice:not(:first-child) {
+    border-left: 0;
+    padding: 20px 0;
+    min-height: auto;
+  }
+  .experience-choice:not(:first-child) {
+    border-top: 1px solid var(--line);
   }
 }
 /* Loading & Empty State - Never blank */

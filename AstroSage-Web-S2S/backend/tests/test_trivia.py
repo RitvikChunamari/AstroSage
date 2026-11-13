@@ -117,6 +117,51 @@ class BankTests(unittest.TestCase):
         self.assertIsNone(parse_difficulty('everything under the sun'))
         self.assertIsNone(parse_difficulty('our solar system'))
         self.assertEqual(parse_difficulty('all levels'), 'all')
+        self.assertEqual(parse_difficulty('cosmic scholar'), 'expert')
+
+    def test_expert_tier_awards_400_base_points(self):
+        q = self.bank.take('expert-score-user', difficulty='expert')
+        self.assertIsNotNone(q)
+        self.assertEqual(q['difficulty'], 'expert')
+        res = self.bank.record('expert-score-user', q, True, time_left=0.0)
+        self.assertEqual(res['base_points'], 400)
+        self.assertEqual(res['points'], 400)
+
+    def test_all_seeds_validate_and_cover_every_tier_mode_and_cu(self):
+        from trivia.bank import question_matches_mode
+        from trivia.seeds import questions
+        seed_qs = questions()
+        for q in seed_qs:
+            self.assertTrue(validate(q), f"Seed question failed validate(): {q.get('concept')}")
+        self.assertEqual(len(self.bank.all()), len(seed_qs), "No curated seed should be silently dropped during DB load")
+
+        for diff in ('easy', 'medium', 'hard', 'expert'):
+            diff_qs = [q for q in self.bank.all() if q.get('difficulty') == diff]
+            self.assertGreaterEqual(len(diff_qs), 20, f"Expected >= 20 questions for tier {diff}")
+            cu_cnt = sum(1 for q in diff_qs if self.bank.is_cu_question(q))
+            self.assertGreaterEqual(cu_cnt, 2, f"Expected >= 2 CU questions for tier {diff}")
+            for mode in ('everything', 'solar-system', 'galaxy', 'universe'):
+                mode_qs = [q for q in diff_qs if question_matches_mode(q, mode)]
+                self.assertGreaterEqual(len(mode_qs), 4, f"Expected >= 4 {diff} questions in mode {mode}")
+
+    def test_curated_sync_updates_existing_sqlite_bank(self):
+        with tempfile.TemporaryDirectory() as sync_dir:
+            b1 = TriviaBank(sync_dir)
+            row = b1.db.execute('SELECT id, body FROM questions LIMIT 1').fetchone()
+            qid, body = row
+            import json
+            stale = json.loads(body)
+            stale['question'] = 'Stale outdated wording?'
+            stale['visual_url'] = 'https://example.com/stale.jpg'
+            b1.db.execute('UPDATE questions SET body=? WHERE id=?', (json.dumps(stale), qid))
+            b1.db.commit()
+            b1.db.close()
+
+            b2 = TriviaBank(sync_dir)
+            refreshed = next(q for q in b2.all() if q.get('concept') == stale['concept'])
+            self.assertNotEqual(refreshed['question'], 'Stale outdated wording?')
+            self.assertNotEqual(refreshed.get('visual_url'), 'https://example.com/stale.jpg')
+            b2.db.close()
 
     def test_modes_question_bank_and_cu_guarantee(self):
         from trivia.bank import question_matches_mode
@@ -317,5 +362,16 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             last_res = [e for e in ws.events if e['type'] == 'result'][-1]
             self.assertTrue(last_res['round_complete'])
             await s.cancel_tasks()
+
+    async def test_session_never_silently_downgrades_chosen_difficulty(self):
+        ws = FakeSocket()
+        s = TriviaSession(ws, self.bank, FakeTTS(), lambda *args: None, None, SimpleNamespace(items=[]), 'strict-tier-user', mode='solar-system', answer_seconds=.12)
+        s.difficulty = 'expert'
+        while self.bank.take('strict-tier-user', difficulty='expert', mode='solar-system') is not None:
+            pass
+        s.phase = 'idle'
+        await s.next(allow_recycle=False)
+        self.assertEqual(s.phase, 'empty')
+        await s.cancel_tasks()
 
 if __name__=='__main__': unittest.main()

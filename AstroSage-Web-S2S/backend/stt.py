@@ -6,6 +6,7 @@ not a model fine-tuned or clinically validated for dysarthric speech.
 import os
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 import numpy as np
 from speech_detection import speech_evidence
 
@@ -30,7 +31,11 @@ _faster_model_instance = None
 def _get_faster_model():
     global _faster_model_instance
     if _faster_model_instance is None and HAS_FASTER:
-        model_name = os.getenv('ASTROSAGE_WHISPER_MODEL', 'small.en')
+        model_name = os.getenv('ASTROSAGE_WHISPER_CT2_MODEL') or os.getenv('ASTROSAGE_WHISPER_MODEL', 'small.en')
+        candidate = Path(model_name)
+        if candidate.exists() and candidate.is_dir() and not (candidate / 'model.bin').exists():
+            logger.warning('Whisper directory %s has no CTranslate2 model.bin; falling back to small.en', candidate)
+            model_name = 'small.en'
         device = os.getenv('ASTROSAGE_WHISPER_DEVICE', 'cpu')
         compute_type = os.getenv('ASTROSAGE_WHISPER_COMPUTE_TYPE', 'int8')
         _faster_model_instance = WhisperModel(model_name, device=device, compute_type=compute_type)
@@ -110,3 +115,23 @@ def transcribe_audio(audio_data, sample_rate=16000):
         raise ValueError('Expected mono 16 kHz audio')
     result = recognize_audio(audio_data)
     return result.text if result.status == 'accepted' else ''
+
+
+def warmup_stt():
+    """Pre-load bundled local Whisper weights so the first voice turn has no cold-start stall."""
+    try:
+        if HAS_MLX:
+            if not os.path.exists(MODEL_NAME):
+                return
+            sample = np.zeros(4000, dtype=np.float32)
+            sample[:512] = 1e-4
+            mlx_whisper.transcribe(
+                sample, path_or_hf_repo=MODEL_NAME, language='en', task='transcribe',
+                condition_on_previous_text=False, temperature=0.0,
+            )
+            logger.info('Whisper STT warm: %s', MODEL_NAME)
+        elif HAS_FASTER:
+            _get_faster_model()
+            logger.info('Faster-Whisper STT warm.')
+    except Exception as exc:
+        logger.debug('Whisper STT warmup skipped: %s', exc)

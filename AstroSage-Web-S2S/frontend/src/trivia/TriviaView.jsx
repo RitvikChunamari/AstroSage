@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, X, Mic, MicOff, Pause, Play, Volume2, Zap, RotateCcw, Compass, Sparkles, User, Trophy, Award, RefreshCw, Orbit } from 'lucide-react';
 import useTrivia from './useTrivia';
+import { DIFFICULTY_OPTIONS, getDifficultyOption } from './difficultyMeta.js';
 import { generateUniqueAstroTitle, getLeaderboard, saveLeaderboardEntry } from './leaderboard';
 import VoiceNameButton from '../components/VoiceNameButton';
 
@@ -36,52 +37,6 @@ export const TRIVIA_MODES = [
     icon: '🔭',
     badge: 'Cosmology',
     tagline: 'Cosmology & dark energy',
-  },
-];
-
-const DIFFICULTIES = [
-  { id: 'easy', label: 'Stargazer', desc: 'Easy' },
-  { id: 'medium', label: 'Astronomer', desc: 'Medium' },
-  { id: 'hard', label: 'Astrophysicist', desc: 'Hard' },
-  { id: 'expert', label: 'Cosmic Scholar', desc: 'Expert' },
-  { id: 'all', label: 'All Levels', desc: 'Curated mix' },
-];
-
-const DIFFICULTY_OPTIONS = [
-  {
-    id: 'easy',
-    levelName: 'Easy',
-    stars: '★',
-    title: 'Stargazer',
-    pointsLabel: '100 pts',
-  },
-  {
-    id: 'medium',
-    levelName: 'Medium',
-    stars: '★★',
-    title: 'Astronomer',
-    pointsLabel: '150 pts',
-  },
-  {
-    id: 'hard',
-    levelName: 'Hard',
-    stars: '★★★',
-    title: 'Astrophysicist',
-    pointsLabel: '250 pts',
-  },
-  {
-    id: 'expert',
-    levelName: 'Expert',
-    stars: '★★★★',
-    title: 'Cosmic Scholar',
-    pointsLabel: '400 pts',
-  },
-  {
-    id: 'all',
-    levelName: 'Curated Mix',
-    stars: '✦',
-    title: 'All Levels',
-    pointsLabel: 'Dynamic',
   },
 ];
 
@@ -171,7 +126,7 @@ export default function TriviaView({ onNavigate, explorerName = '', onUpdateExpl
   const [savedResult, setSavedResult] = useState(null);
   const [leaderboard, setLeaderboard] = useState(() => getLeaderboard());
 
-  const currentDiff = DIFFICULTY_OPTIONS.find(d => d.id === (game.difficulty || 'all')) || DIFFICULTY_OPTIONS[3];
+  const currentDiff = getDifficultyOption(game.difficulty);
   const currentMode = TRIVIA_MODES.find(m => m.id === (game.mode || 'everything')) || TRIVIA_MODES[0];
 
   useEffect(() => {
@@ -278,7 +233,7 @@ export default function TriviaView({ onNavigate, explorerName = '', onUpdateExpl
         {hasEnteredName && playerName && (
           <span className="nav-player-pill" title="Current Explorer Callsign">
             <User size={13} /> {playerName}
-            <button className="nav-change-link" onClick={handleChangeName}>(change)</button>
+            <button type="button" className="nav-change-link" onClick={handleChangeName}>(change)</button>
           </span>
         )}
       </div>
@@ -318,15 +273,21 @@ export default function TriviaView({ onNavigate, explorerName = '', onUpdateExpl
                     autoFocus
                     aria-label="Your name"
                   />
-                  <VoiceNameButton 
-                    onVoiceName={(spoken) => setNameInput(spoken)} 
-                    title="Speak your name" 
+                  <VoiceNameButton
+                    onVoiceName={(spoken) => {
+                      setNameInput(spoken);
+                      nameInputRef.current?.focus();
+                    }}
+                    title="Speak your name"
                   />
                   {nameInput.trim().length > 0 && (
                     <button
                       type="button"
                       className="name-clear-btn"
-                      onClick={() => setNameInput('')}
+                      onClick={() => {
+                        setNameInput('');
+                        nameInputRef.current?.focus();
+                      }}
                       aria-label="Clear name input"
                     >
                       <X size={16} />
@@ -366,7 +327,7 @@ export default function TriviaView({ onNavigate, explorerName = '', onUpdateExpl
               <div className="setup-top-badge-row">
                 <span className="setup-player-badge">
                   <User size={13} /> Callsign: <strong>{playerName}</strong>
-                  <button className="change-callsign-link" onClick={handleChangeName}>Change</button>
+                  <button type="button" className="change-callsign-link" onClick={handleChangeName}>Change</button>
                 </span>
                 <span className="setup-cu-guarantee-pill" title="Every round features at least 1 guaranteed CU Boulder discovery">
                   🏔️ Guaranteed CU Boulder Question
@@ -463,6 +424,7 @@ export default function TriviaView({ onNavigate, explorerName = '', onUpdateExpl
                         <span className="diff-points-tag">{diff.pointsLabel}</span>
                       </div>
                       <h4 className="diff-card-title">{diff.title}</h4>
+                      {diff.description && <p className="diff-card-desc">{diff.description}</p>}
                     </button>
                   );
                 })}

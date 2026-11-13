@@ -108,5 +108,36 @@ class TriviaVisualResolutionTests(unittest.TestCase):
 
         asyncio.run(run_session_test())
 
+    def test_curated_visual_questions_preserve_bundled_image_urls(self):
+        async def run_curated_visual_check():
+            ws = FakeWebSocket()
+            bank = TriviaBank(':memory:')
+            bank.replenish = lambda *a, **kw: None
+            tts = FakeTTS()
+            session = TriviaSession(
+                ws=ws, bank=bank, tts=tts,
+                recognize=lambda audio, manual: None,
+                executor=None, harvester=FakeHarvester(),
+                session='test-curated-vis-preserve'
+            )
+            session.difficulty = 'easy'
+            session.mode = 'universe'
+            seen_urls = {}
+            for _ in range(15):
+                session.phase = 'idle'
+                await session.next(allow_recycle=False)
+                if session.phase == 'empty':
+                    break
+                q = session.question
+                seen_urls[q['concept']] = (q.get('visual') or {}).get('image_url')
+                if 'easy-vis-hubble-udf' in seen_urls and 'easy-vis-deep-field' in seen_urls:
+                    break
+            self.assertEqual(seen_urls.get('easy-vis-hubble-udf'), '/images/deepdive/hubble-ultra-deep-field.jpg')
+            self.assertEqual(seen_urls.get('easy-vis-deep-field'), '/images/deepdive/webb-deep-field-smacs.jpg')
+            await session.cancel_tasks()
+            await bank.close()
+
+        asyncio.run(run_curated_visual_check())
+
 if __name__ == '__main__':
     unittest.main()

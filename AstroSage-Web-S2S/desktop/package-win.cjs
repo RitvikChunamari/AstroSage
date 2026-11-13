@@ -22,6 +22,7 @@ const path = require('node:path');
     ignore: [
       /^\/runtime($|\/)/,
       /^\/release($|\/)/,
+      /^\/\.win-cache($|\/)/,
       /stage-runtime.*\.py$/,
       /package.*\.cjs$/,
       /\.spec$/,

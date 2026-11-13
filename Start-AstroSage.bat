@@ -1,7 +1,10 @@
 @echo off
+chcp 65001 >nul
 REM ==============================================================================
 REM AstroSage — One-Click Launcher (Windows)
 REM ==============================================================================
+set "PYTHONUTF8=1"
+set "PYTHONIOENCODING=utf-8"
 set "SCRIPT_DIR=%~dp0"
 cd /d "%SCRIPT_DIR%"
 

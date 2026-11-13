@@ -10,18 +10,52 @@ export function useVoiceInput({ onTranscript, onError } = {}) {
   const [transcript, setTranscript] = useState('');
   const [errorNotice, setErrorNotice] = useState(null);
   const recognitionRef = useRef(null);
+  const errorTimerRef = useRef(null);
+  const onTranscriptRef = useRef(onTranscript);
+  const onErrorRef = useRef(onError);
+
+  onTranscriptRef.current = onTranscript;
+  onErrorRef.current = onError;
+
+  const setTimedError = useCallback((msg) => {
+    clearTimeout(errorTimerRef.current);
+    setErrorNotice(msg);
+    if (msg) {
+      errorTimerRef.current = setTimeout(() => {
+        setErrorNotice(null);
+      }, 4500);
+    }
+  }, []);
+
+  const clearError = useCallback(() => {
+    clearTimeout(errorTimerRef.current);
+    setErrorNotice(null);
+  }, []);
 
   useEffect(() => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     setIsSupported(Boolean(SpeechRecognition));
+    return () => {
+      clearTimeout(errorTimerRef.current);
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.abort();
+        } catch {}
+        recognitionRef.current = null;
+      }
+    };
   }, []);
 
   const formatName = (rawText) => {
     if (!rawText) return '';
-    // Strip trailing punctuation like full stops, commas
-    let cleaned = rawText.trim().replace(/[.,/#!$%^&*;:{}=\-_`~()]+$/, '').trim();
-    // Capitalize words cleanly
-    return cleaned.replace(/\b\w/g, (char) => char.toUpperCase());
+    // Strip leading/trailing punctuation and normalize spacing
+    const cleaned = rawText
+      .trim()
+      .replace(/^[,./#!$%^&*;:{}=\-_`~()\s]+|[,./#!$%^&*;:{}=\-_`~()\s]+$/g, '')
+      .replace(/\s+/g, ' ');
+    if (!cleaned) return '';
+    // Capitalize words cleanly and match the 24-character callsign limit
+    return cleaned.replace(/\b\w/g, (char) => char.toUpperCase()).slice(0, 24).trimEnd();
   };
 
   const stop = useCallback(() => {
@@ -35,12 +69,12 @@ export function useVoiceInput({ onTranscript, onError } = {}) {
   }, []);
 
   const start = useCallback(() => {
-    setErrorNotice(null);
+    clearError();
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      const msg = 'Voice recognition is not supported in this browser. Please type your name.';
-      setErrorNotice(msg);
-      onError?.(msg);
+      const msg = 'Voice input unavailable in this browser — type name instead.';
+      setTimedError(msg);
+      onErrorRef.current?.(msg);
       return;
     }
 
@@ -56,7 +90,7 @@ export function useVoiceInput({ onTranscript, onError } = {}) {
 
       recognition.onstart = () => {
         setIsListening(true);
-        setErrorNotice(null);
+        clearError();
       };
 
       recognition.onresult = (event) => {
@@ -72,21 +106,31 @@ export function useVoiceInput({ onTranscript, onError } = {}) {
         const text = finalStr || interimStr;
         if (text) {
           const formatted = formatName(text);
-          setTranscript(formatted);
-          onTranscript?.(formatted);
+          if (formatted) {
+            setTranscript(formatted);
+            onTranscriptRef.current?.(formatted);
+          }
         }
       };
 
       recognition.onerror = (event) => {
-        let msg = 'Voice recognition encountered an error.';
-        if (event.error === 'not-allowed') {
-          msg = 'Microphone access was denied. Please allow microphone permissions.';
-        } else if (event.error === 'no-speech') {
-          msg = 'No speech detected. Please try speaking again.';
+        if (event.error === 'aborted') {
+          setIsListening(false);
+          return;
         }
-        setErrorNotice(msg);
+        let msg = 'Voice input failed — type name instead.';
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          msg = 'Mic permission denied — allow access or type.';
+        } else if (event.error === 'no-speech') {
+          msg = 'No speech heard — try again.';
+        } else if (event.error === 'audio-capture') {
+          msg = 'No microphone detected — type name instead.';
+        } else if (event.error === 'network') {
+          msg = 'Speech service offline — type name instead.';
+        }
+        setTimedError(msg);
         setIsListening(false);
-        onError?.(msg);
+        onErrorRef.current?.(msg);
       };
 
       recognition.onend = () => {
@@ -97,12 +141,12 @@ export function useVoiceInput({ onTranscript, onError } = {}) {
       recognitionRef.current = recognition;
       recognition.start();
     } catch (err) {
-      const msg = 'Could not start voice recognition.';
-      setErrorNotice(msg);
+      const msg = 'Could not start voice input — type name instead.';
+      setTimedError(msg);
       setIsListening(false);
-      onError?.(msg);
+      onErrorRef.current?.(msg);
     }
-  }, [onTranscript, onError, stop]);
+  }, [clearError, setTimedError, stop]);
 
   const toggle = useCallback(() => {
     if (isListening) {
@@ -117,6 +161,7 @@ export function useVoiceInput({ onTranscript, onError } = {}) {
     isSupported,
     transcript,
     errorNotice,
+    clearError,
     start,
     stop,
     toggle

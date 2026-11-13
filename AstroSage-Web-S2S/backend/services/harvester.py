@@ -5,6 +5,7 @@ import feedparser
 import urllib.request
 from datetime import datetime
 from typing import List, Dict, Any, Optional
+from services.cu_knowledge import extract_content_terms
 
 class DailyKnowledgeHarvester:
     """
@@ -174,25 +175,28 @@ class DailyKnowledgeHarvester:
         if is_cu_query:
             cu_items = [item for item in self.items if "cu" in item.get("source", "").lower() or item.get("category") == "CU Astrophysics" or "colorado" in item.get("title", "").lower() or "lasp" in item.get("title", "").lower()]
             if cu_items:
-                lines = ["Latest University of Colorado Boulder Astrophysics Discoveries:"]
+                lines = ["Latest CU Boulder Astrophysics Discoveries:"]
                 for it in cu_items[:2]:
-                    lines.append(f"- [{it['source']}] {it['title']}: {it['summary']}")
+                    lines.append(f"- [{it['source']}] {it['title']}: {it['summary'][:260]}")
                 return "\n".join(lines)
 
         needs_latest = any(w in q_lower for w in ["latest", "recent", "news", "today", "new discovery", "new paper", "current finding", "what's new", "whats new"])
         
         if needs_latest:
-            # Pick top 2 most recent items
+            # Pick top 2 most recent items cleanly bounded for low prompt latency
             context_lines = ["Recent astrophysical and cosmological updates:"]
             for item in self.items[:2]:
-                context_lines.append(f"- [{item['source']}] {item['title']}: {item['summary']}")
+                context_lines.append(f"- [{item['source']}] {item['title']}: {item['summary'][:260]}")
             return "\n".join(context_lines)
 
-        # Keyword matching against harvested articles
+        # Keyword matching against harvested articles (whole words, stopwords excluded)
+        q_terms = extract_content_terms(q_lower, min_len=4)
+        if not q_terms:
+            return None
         matches = []
         for item in self.items:
-            t_words = [w for w in item["title"].lower().split() if len(w) > 4]
-            if any(w in q_lower for w in t_words):
+            t_terms = extract_content_terms(item.get("title", ""), min_len=5)
+            if q_terms & t_terms:
                 matches.append(item)
                 if len(matches) >= 2:
                     break
@@ -200,7 +204,7 @@ class DailyKnowledgeHarvester:
         if matches:
             context_lines = ["Current related observations:"]
             for item in matches:
-                context_lines.append(f"- [{item['source']}] {item['title']}: {item['summary']}")
+                context_lines.append(f"- [{item['source']}] {item['title']}: {item['summary'][:260]}")
             return "\n".join(context_lines)
 
         return None

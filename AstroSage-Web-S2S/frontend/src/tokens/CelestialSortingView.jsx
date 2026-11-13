@@ -391,12 +391,19 @@ export default function CelestialSortingView({
               <div className="corner-tl" />
               <div className="corner-br" />
               
-              <div className="intro-callsign-box">
-                <label className="swiss-label">
+              <form
+                className="intro-callsign-box"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleStartQuiz();
+                }}
+              >
+                <label className="swiss-label" htmlFor="sorting-callsign-input">
                   CONFIRM EXPLORER CALLSIGN
                 </label>
-                <div className="swiss-input-group" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <div className="swiss-input-group">
                   <input
+                    id="sorting-callsign-input"
                     type="text"
                     className="swiss-text-input"
                     placeholder="Enter explorer callsign..."
@@ -404,16 +411,14 @@ export default function CelestialSortingView({
                     onChange={(e) => setLocalName(e.target.value)}
                     maxLength={24}
                     autoFocus
-                    style={{ flex: 1 }}
                   />
-                  <VoiceNameButton 
-                    onVoiceName={(spoken) => setLocalName(spoken)} 
-                    title="Speak explorer callsign" 
+                  <VoiceNameButton
+                    onVoiceName={(spoken) => setLocalName(spoken)}
+                    title="Speak explorer callsign"
                   />
-                  <button 
+                  <button
+                    type="submit"
                     className="swiss-btn-primary"
-                    onClick={handleStartQuiz}
-                    style={{ flexShrink: 0 }}
                   >
                     Begin Sorting Rite <ArrowRight size={14} />
                   </button>
@@ -421,7 +426,7 @@ export default function CelestialSortingView({
                 <div className="swiss-caption">
                   You can type or speak your callsign. It will be indelibly inscribed upon your archival digital token certificate.
                 </div>
-              </div>
+              </form>
             </div>
           </div>
         )}

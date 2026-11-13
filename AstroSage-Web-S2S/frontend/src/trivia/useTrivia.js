@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ForegroundGate } from '../audio/foreground';
+import { formatDifficultyLabel } from './difficultyMeta.js';
 
 function deviceSession() {
   try {
@@ -115,7 +116,7 @@ export default function useTrivia() {
         stopAudio();
         const m = modeOverride || stateRef.current.mode || 'everything';
         try { localStorage.setItem('astrosage-trivia-mode-v1', m); } catch {}
-        update({ difficulty, mode: m, isTransitioning: true, notice: `Starting ${difficulty === 'easy' ? 'Stargazer' : difficulty === 'hard' ? 'Astrophysicist' : difficulty === 'medium' ? 'Astronomer' : 'All Levels'}…` });
+        update({ difficulty, mode: m, isTransitioning: true, notice: `Starting ${formatDifficultyLabel(difficulty)}…` });
         send({ type: 'choose_difficulty', difficulty, mode: m });
       },
       start: (difficulty, mode) => {
@@ -259,7 +260,7 @@ export default function useTrivia() {
               difficulty: data.difficulty,
               mode: data.mode || stateRef.current.mode,
               heard: data.heard || stateRef.current.heard,
-              notice: `Level selected: ${data.difficulty === 'easy' ? 'Stargazer' : data.difficulty === 'hard' ? 'Astrophysicist' : data.difficulty === 'medium' ? 'Astronomer' : 'All Levels'}`,
+              notice: `Level selected: ${formatDifficultyLabel(data.difficulty)}`,
             });
             break;
           case 'setup_retry':
@@ -408,13 +409,13 @@ export default function useTrivia() {
           return;
         }
       }
-      if (/^[1-4]$/.test(e.key)) {
-        if (stateRef.current.phase === 'answering') {
+      if (/^[1-5]$/.test(e.key)) {
+        if (stateRef.current.phase === 'answering' && /^[1-4]$/.test(e.key)) {
           e.preventDefault();
           controls.current.answer(Number(e.key) - 1);
         } else if (stateRef.current.phase === 'setup') {
           e.preventDefault();
-          const diffs = ['easy', 'medium', 'hard', 'all'];
+          const diffs = ['easy', 'medium', 'hard', 'expert', 'all'];
           controls.current.chooseDifficulty(diffs[Number(e.key) - 1]);
         }
       }

@@ -125,7 +125,7 @@ class TriviaSession:
             else:
                 q = get_gen_q()
 
-        if not q:
+        if not q and self.difficulty == 'all':
             try:
                 q = self.bank.take(self.session,difficulty='all',mode=self.mode)
             except Exception:
@@ -142,17 +142,18 @@ class TriviaSession:
         else:
             self.question=q; self.phase='reading'; self.audio_sent=False
         public={k:v for k,v in q.items() if k not in ('correct_index','explanation','evidence','source_index')}
-        try:
-            visual = await asyncio.wait_for(
-                asyncio.to_thread(resolve_space_visual, q['question'], q.get('concept') or q.get('id'), True, fast_only=True),
-                timeout=0.5
-            )
-        except Exception as exc:
-            logging.getLogger('uvicorn.error').debug('Visual lookup failed for trivia question: %s', exc)
-            visual = None
-        if visual:
-            public['visual'] = visual
-            q['visual'] = visual
+        if not (public.get('visual') and public['visual'].get('image_url')):
+            try:
+                visual = await asyncio.wait_for(
+                    asyncio.to_thread(resolve_space_visual, q['question'], q.get('concept') or q.get('id'), True, fast_only=True),
+                    timeout=0.5
+                )
+            except Exception as exc:
+                logging.getLogger('uvicorn.error').debug('Visual lookup failed for trivia question: %s', exc)
+                visual = None
+            if visual:
+                public['visual'] = visual
+                q['visual'] = visual
 
         await self.send('question',question=public,difficulty=self.difficulty,mode=self.mode,
                         round=self.round_number,round_question=self.round_question,

@@ -4,7 +4,7 @@ const path = require('node:path');
  const result = await packager({ dir: __dirname, name: 'AstroSage', appBundleId: 'org.astrosage.planetarium', appCategoryType: 'public.app-category.education',
   platform: 'darwin', arch: 'arm64', out: path.join(__dirname,'release'), overwrite: true, asar: true,
   icon: path.join(__dirname,'AstroSage'),
-  ignore: [/^\/runtime($|\/)/,/^\/release($|\/)/,/stage-runtime\.py$/, /package\.cjs$/, /\.spec$/],
+  ignore: [/^\/runtime($|\/)/,/^\/release($|\/)/,/^\/\.win-cache($|\/)/,/stage-runtime\.py$/, /package\.cjs$/, /\.spec$/],
   extraResource: [path.join(__dirname,'runtime')],
   extendInfo: { NSMicrophoneUsageDescription: 'AstroSage uses the microphone to answer your spoken astronomy questions on this Mac.', NSHighResolutionCapable: true, LSMinimumSystemVersion: '26.2' },
  });

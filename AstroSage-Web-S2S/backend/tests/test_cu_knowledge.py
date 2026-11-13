@@ -14,7 +14,7 @@ class CUKnowledgeTests(unittest.TestCase):
         self.bank = TriviaBank(':memory:')
 
     def tearDown(self):
-        self.bank.close()
+        self.bank.db.close()
 
     def test_cu_knowledge_contains_fiske_and_lasp(self):
         self.assertGreaterEqual(len(CU_ASTROPHYSICS_FACTS), 15)

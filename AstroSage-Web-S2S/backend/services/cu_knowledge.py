@@ -3,7 +3,32 @@ Comprehensive Knowledge Store for University of Colorado Boulder Astrophysics & 
 Contains verified research dossiers, mission history, facilities, faculty, alumni, and discoveries.
 Used by AstroSageLLM, RAG context retrieval, and Trivia question generation.
 """
+import re
 from typing import Dict, List, Any, Optional
+
+_QUERY_STOPWORDS = frozenset({
+    "what", "which", "where", "when", "while", "whose", "whom",
+    "this", "that", "these", "those", "there", "their", "them", "they", "then", "than",
+    "more", "most", "some", "many", "much", "such", "about", "with", "from", "into",
+    "onto", "over", "under", "after", "before", "between", "through", "during", "above", "below",
+    "have", "having", "been", "being", "were", "does", "doing", "done",
+    "will", "would", "could", "should", "might", "must",
+    "just", "only", "also", "very", "even", "here", "your", "ours", "mine", "hers",
+    "tell", "explain", "know", "like", "want", "need", "give", "make", "made",
+    "work", "works", "happen", "happens", "happened", "really", "actually",
+    "anything", "something", "everything", "nothing", "question", "answer",
+})
+
+
+def extract_content_terms(text: str, min_len: int = 4) -> set[str]:
+    """Return meaningful lowercase alphanumeric tokens excluding conversational stopwords."""
+    if not text:
+        return set()
+    return {
+        tok
+        for tok in re.findall(rf"[a-z0-9]{{{min_len},}}", text.lower())
+        if tok not in _QUERY_STOPWORDS
+    }
 
 CU_ASTROPHYSICS_FACTS = [
     {
@@ -101,19 +126,20 @@ CU_ASTROPHYSICS_FACTS = [
 class CUAstrophysicsKnowledgeStore:
     def __init__(self):
         self.facts = CU_ASTROPHYSICS_FACTS
+        self._fact_terms = [extract_content_terms(f["content"], min_len=4) for f in self.facts]
 
     def search(self, query: str, limit: int = 3) -> List[Dict[str, Any]]:
-        query_words = set(query.lower().split())
+        q_lower = query.lower()
+        q_terms = extract_content_terms(q_lower, min_len=4)
         scored = []
-        for fact in self.facts:
-            score = 0
+        for idx, fact in enumerate(self.facts):
+            kw_score = 0
             for kw in fact["keywords"]:
-                if kw in query.lower():
-                    score += 3
-            for w in query_words:
-                if len(w) > 3 and w in fact["content"].lower():
-                    score += 1
-            if score > 0:
+                if re.search(rf"\b{re.escape(kw.lower())}\b", q_lower):
+                    kw_score += 3
+            content_hits = len(q_terms & self._fact_terms[idx])
+            score = kw_score + content_hits
+            if kw_score >= 3 or content_hits >= 2:
                 scored.append((score, fact))
         scored.sort(key=lambda x: x[0], reverse=True)
         return [item[1] for item in scored[:limit]]
