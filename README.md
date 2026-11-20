@@ -15,13 +15,14 @@ AstroSage is packaged for **zero-configuration, one-click installation and launc
 
 ### Windows (One-Click Standalone Desktop App — Recommended)
 1. Go to the [**AstroSage Releases**](https://github.com/RitvikChunamari/AstroSage/releases/latest) page.
-2. Under **Assets**, download **only `Install-AstroSage-Windows-x64.exe`** (~400 KB).
-   - *(You do **not** need to download `astrosage-win64-app.zip` or `astrosage-llm-8b.part-*` manually—the installer downloads and SHA-256 verifies them for you automatically.)*
+2. Under **Assets**, download **`Install-AstroSage-Windows-x64.exe`** (~245 KB):
+   - **If this repository is Public** (or you have `gh` CLI authenticated): downloading **`Install-AstroSage-Windows-x64.exe`** alone is enough — Setup automatically fetches, SHA-256 verifies, and installs the rest during installation.
+   - **If this repository is Private**: download all 5 release payload files (`Install-AstroSage-Windows-x64.exe`, `astrosage-win64-app.zip`, `astrosage-llm-8b.part-00`, `astrosage-llm-8b.part-01`, `astrosage-llm-8b.part-02`) while signed into GitHub into the **same folder** (such as `Downloads`), then double-click `Install-AstroSage-Windows-x64.exe`. Setup finds them in your `Downloads` or installer folder automatically without re-downloading.
 3. Double-click **`Install-AstroSage-Windows-x64.exe`**.
    - If **Windows Defender SmartScreen** shows *"Windows protected your PC"*, click **More info** → **Run anyway**.
-4. Click **Next** to install. Setup automatically downloads (~5.7 GB one-time) and installs the standalone Electron app, bundled Python 3.12 runtime, Faster-Whisper STT, Kokoro neural TTS voices, and the 8B astronomy brain into `%LOCALAPPDATA%\Programs\AstroSage`, plus creates **Desktop** and **Start Menu** shortcuts (no Admin prompt, Python, Node.js, or Ollama required).
+4. Click **Next** to install. Setup installs the standalone Electron app, bundled Python 3.12 runtime, Faster-Whisper STT, Kokoro neural TTS voices, and the offline 8B astronomy brain into `%LOCALAPPDATA%\Programs\AstroSage`, plus creates **Desktop** and **Start Menu** shortcuts (no Admin prompt, Python, Node.js, or Ollama install required).
 5. Launch **AstroSage** from your Desktop or Start Menu. After installation, **everything works 100% offline**.
-   - **Pre-downloaded / Offline Folder Option**: If you download `Install-AstroSage-Windows-x64.exe`, `astrosage-win64-app.zip`, and `astrosage-llm-8b.part-00`–`02` into the same folder (or verify with `SHA256SUMS-Windows-x64.txt`), double-clicking `Install-AstroSage-Windows-x64.exe` uses those local files automatically with no extra downloads.
+   - **Optional Checksum Check**: Verify downloaded files against `SHA256SUMS-Windows-x64.txt`.
    - **From Source (Git Clone)**: Developers running from a local repository clone can also use **`Install-AstroSage.bat`** / **`Start-AstroSage.bat`**.
 
 ### Linux / POSIX

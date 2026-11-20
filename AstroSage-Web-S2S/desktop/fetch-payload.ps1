@@ -150,13 +150,19 @@ function Resolve-VerifiedAsset(
   [string]$Label
 ) {
   $expected = $ExpectedSha256.ToLowerInvariant()
-  $sideBySide = Join-Path $ExeDirPath $FileName
-  if (Test-Path -LiteralPath $sideBySide) {
-    Write-Host "Verifying local $FileName..."
-    if ((Get-LowerSha256 $sideBySide) -eq $expected) {
-      return @{ Path = $sideBySide; FromCache = $false }
+  $localCandidates = @((Join-Path $ExeDirPath $FileName))
+  $downloadsDir = Join-Path $env:USERPROFILE "Downloads"
+  if (Test-Path -LiteralPath $downloadsDir) {
+    $localCandidates += (Join-Path $downloadsDir $FileName)
+  }
+  foreach ($candidate in $localCandidates) {
+    if (Test-Path -LiteralPath $candidate) {
+      Write-Host "Verifying local $FileName..."
+      if ((Get-LowerSha256 $candidate) -eq $expected) {
+        return @{ Path = $candidate; FromCache = $false }
+      }
+      Write-Host "Local $candidate checksum mismatch; checking next source..."
     }
-    Write-Host "Local $FileName checksum mismatch; downloading a verified copy..."
   }
 
   New-Item -ItemType Directory -Path $CacheDirPath -Force | Out-Null
@@ -184,7 +190,7 @@ function Resolve-VerifiedAsset(
     if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $tmpDownload)) {
       $downloaded = $true
     } else {
-      Write-Host "curl.exe failed ($LASTEXITCODE); retrying with .NET HTTPS client..."
+      Write-Host "Direct download unavailable (curl exit $LASTEXITCODE); retrying with .NET HTTPS client..."
       if (Test-Path -LiteralPath $tmpDownload) {
         Remove-Item -LiteralPath $tmpDownload -Force
       }
@@ -192,7 +198,22 @@ function Resolve-VerifiedAsset(
   }
 
   if (-not $downloaded) {
-    Download-WithHttpClient $url $tmpDownload
+    try {
+      Download-WithHttpClient $url $tmpDownload
+      $downloaded = $true
+    } catch {
+      $ghCmd = Get-Command gh.exe -ErrorAction SilentlyContinue
+      if ($ghCmd) {
+        Write-Host "Attempting authenticated GitHub CLI release download for $FileName..."
+        & $ghCmd.Source release download v1.0.0 -R RitvikChunamari/AstroSage -p $FileName -O $tmpDownload --clobber
+        if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $tmpDownload)) {
+          $downloaded = $true
+        }
+      }
+      if (-not $downloaded) {
+        throw "Could not download $FileName from $url. If the GitHub repository is Private, sign into GitHub in your browser, download astrosage-win64-app.zip and astrosage-llm-8b.part-00..02 from the v1.0.0 release page into the same folder as Install-AstroSage-Windows-x64.exe (or your Downloads folder), and run Setup again. ($($_.Exception.Message))"
+      }
+    }
   }
 
   Write-Host "Verifying SHA-256 checksum for $FileName..."
