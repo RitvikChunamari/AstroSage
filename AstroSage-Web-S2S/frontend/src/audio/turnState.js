@@ -13,19 +13,17 @@ export function createInitialTurnContext() {
 
 export function canAcceptSpeechTrigger(
   ctx,
-  { now = Date.now(), isPlayingAudio = false, echoGuardMs = 300 } = {}
+  { now = Date.now(), isPlayingAudio = false, allowBargeIn = true, echoGuardMs = 300 } = {}
 ) {
   if (!ctx.micActive || ctx.appState === 'IDLE') return false;
-  if (isPlayingAudio) return false;
-  if (
-    ctx.appState === 'PROCESSING' ||
-    ctx.appState === 'SPEAKING' ||
-    ctx.appState === 'SPEAKING_TAIL'
-  ) {
+  if (ctx.appState === 'PROCESSING') return false;
+  if (ctx.recordingTurn || ctx.appState === 'RECORDING') return true;
+  if (ctx.appState === 'SPEAKING' || ctx.appState === 'SPEAKING_TAIL' || isPlayingAudio) {
+    return Boolean(allowBargeIn);
+  }
+  if (!allowBargeIn && ctx.playbackEndedAt > 0 && now - ctx.playbackEndedAt < echoGuardMs) {
     return false;
   }
-  if (ctx.recordingTurn || ctx.appState === 'RECORDING') return true;
-  if (ctx.playbackEndedAt > 0 && now - ctx.playbackEndedAt < echoGuardMs) return false;
   return true;
 }
 
@@ -108,7 +106,16 @@ export function reduceTurnEvent(ctx, event) {
           return ctx;
         }
         if (ctx.appState === 'SPEAKING' || ctx.appState === 'SPEAKING_TAIL') {
-          return ctx;
+          if (event.allowBargeIn === false) {
+            return ctx;
+          }
+          return {
+            ...ctx,
+            ignoredTurnId: Math.max(ctx.ignoredTurnId, ctx.activeAssistantTurnId),
+            recordingTurn: true,
+            acceptingAudio: false,
+            appState: 'RECORDING',
+          };
         }
         return {
           ...ctx,

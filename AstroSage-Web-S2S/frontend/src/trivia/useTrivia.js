@@ -270,10 +270,12 @@ export default function useTrivia() {
               heard: data.heard || stateRef.current.heard,
             });
             break;
-          case 'question':
+          case 'question': {
             stopAudio(); kind = 'question'; sentAll = ended = acknowledged = false;
+            const waitForNarration = data.read_questions !== false;
+            const sec = Math.ceil(Number(data.seconds) || 10);
             update({
-              phase: 'answering',
+              phase: waitForNarration ? 'reading' : 'answering',
               question: data.question,
               result: null,
               score: data.score,
@@ -292,10 +294,11 @@ export default function useTrivia() {
               roundComplete: false,
               heard: '',
               notice: '',
-              deadline: performance.now() + 10000,
+              deadline: waitForNarration ? 0 : performance.now() + sec * 1000,
             });
-            setRemaining(10);
+            setRemaining(sec);
             break;
+          }
           case 'narration': kind = data.kind; sentAll = ended = acknowledged = false; break;
           case 'narration_done': sentAll = true; finishPlayback(); break;
           case 'narration_error': kind = data.kind; update({ phase: 'audioError', notice: data.message }); break;

@@ -2,12 +2,62 @@
 from collections import deque
 from functools import lru_cache
 from pathlib import Path
+import re
 import numpy as np
 import onnxruntime as ort
 
 SAMPLE_RATE = 16000
 FRAME_SAMPLES = 512
 FRAME_MS = 32
+
+_STANDALONE_SHORT_TURNS = frozenset({
+    'hi', 'hello', 'hey', 'hiya', 'howdy',
+    'thanks', 'thank', 'okay', 'ok', 'yes', 'yeah', 'yep', 'no', 'nope',
+    'bye', 'goodbye', 'stop', 'wait', 'cool', 'nice', 'great', 'sure',
+    'thank you', 'good morning', 'good afternoon', 'good evening', 'got it',
+})
+
+_INCOMPLETE_TRAILING_WORDS = frozenset({
+    # Conjunctions and clause connectors
+    'and', 'or', 'but', 'so', 'because', 'since', 'while', 'if', 'although', 'though',
+    'unless', 'until', 'whereas', 'whether', 'than', 'that', 'which', 'who', 'whom', 'whose',
+    # Prepositions
+    'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'from', 'about', 'into', 'through',
+    'during', 'before', 'after', 'above', 'below', 'between', 'under', 'over', 'around', 'near',
+    # Articles, determiners, quantifiers
+    'the', 'a', 'an', 'this', 'these', 'those', 'my', 'your', 'his', 'her', 'its', 'our', 'their',
+    'some', 'any', 'every', 'each', 'all', 'both', 'few', 'many', 'much', 'more', 'most',
+    # Auxiliaries and modals waiting for main predicate/object
+    'is', 'are', 'am', 'was', 'were', 'be', 'been', 'being',
+    'have', 'has', 'had', 'do', 'does', 'did',
+    'will', 'would', 'can', 'could', 'shall', 'should', 'may', 'might', 'must',
+    # Openers/fillers that almost always precede a topic
+    'uh', 'um', 'er', 'erm', 'well', 'like', 'tell', 'explain', 'describe', 'show', 'give', 'mean',
+})
+
+_WORD_RE = re.compile(r"[a-zA-Z0-9']+")
+
+
+def is_complete_spoken_turn(text: str) -> bool:
+    """Return True if a transcript reads like a finished turn safe for early Smart-Turn commit."""
+    cleaned = (text or '').strip()
+    if not cleaned:
+        return False
+    words = [w.lower() for w in _WORD_RE.findall(cleaned)]
+    if not words:
+        return False
+    joined = ' '.join(words)
+    if joined in _STANDALONE_SHORT_TURNS:
+        return True
+    if words[-1] in _INCOMPLETE_TRAILING_WORDS:
+        return False
+    # Hold very short 1-2 word non-greeting fragments (e.g. "what about", "why do", "black") for patient continuation.
+    if len(words) < 3:
+        return False
+    # Incomplete question starters like "what happens if" or "tell me what"
+    if len(words) <= 3 and words[0] in {'tell', 'explain', 'what', 'why', 'how', 'when', 'where', 'who'} and words[-1] in _INCOMPLETE_TRAILING_WORDS:
+        return False
+    return True
 
 
 @lru_cache(maxsize=1)
@@ -42,7 +92,8 @@ def speech_evidence(audio):
         probabilities.append(prob)
     probabilities = np.asarray(probabilities)
     # Count speech evidence, not total clip length (which includes pauses).
-    seconds = float(np.count_nonzero(probabilities >= .35) * .032)
+    # Softened to 0.30 so breathier or softer dysarthric speech still registers while noise stays rejected.
+    seconds = float(np.count_nonzero(probabilities >= .30) * .032)
     return {'valid': True, 'speech': seconds >= .096, 'seconds': seconds,
             'peak_probability': float(probabilities.max(initial=0))}
 
@@ -55,7 +106,7 @@ class StreamingSileroVAD:
         *,
         pause_mode='normal',
         ai_speaking=False,
-        allow_barge_in=False,
+        allow_barge_in=True,
         manual=False,
         silence_duration_ms=None,
         prefix_padding_frames=10,
@@ -63,10 +114,10 @@ class StreamingSileroVAD:
         speech_threshold=0.42,
         release_threshold=0.30,
         strong_resume_threshold=0.65,
-        barge_in_threshold=0.58,
-        barge_in_rms_threshold=0.004,
+        barge_in_threshold=0.78,
+        barge_in_rms_threshold=0.028,
         onset_frames_normal=3,
-        onset_frames_barge_in=4,
+        onset_frames_barge_in=6,
         prob_fn=None,
     ):
         self.frame_samples = FRAME_SAMPLES
@@ -94,7 +145,7 @@ class StreamingSileroVAD:
         self._context = np.zeros((1, 64), np.float32)
 
         self._pending = np.zeros(0, dtype=np.float32)
-        self._pre_roll = deque(maxlen=self.prefix_padding_frames)
+        self._pre_roll = deque(maxlen=14 if pause_mode == 'patient' else self.prefix_padding_frames)
         self._utterance_frames = []
         self._last_active_index = 0
         self.speaking = False
@@ -103,16 +154,20 @@ class StreamingSileroVAD:
         self._resume_streak = 0
         self._silence_ms = 0
         self._utterance_ms = 0
+        self._speculated_active_index = None
 
     def _resolve_silence_ms(self, pause_mode):
         if self._explicit_silence_ms is not None:
             return int(self._explicit_silence_ms)
-        return 2200 if pause_mode == 'patient' else 650
+        return 2200 if pause_mode == 'patient' else 320
 
     def set_options(self, *, pause_mode=None, ai_speaking=None, allow_barge_in=None, manual=None):
         if pause_mode is not None:
             self.pause_mode = pause_mode
             self.silence_duration_ms = self._resolve_silence_ms(pause_mode)
+            target_preroll = 14 if pause_mode == 'patient' else self.prefix_padding_frames
+            if self._pre_roll.maxlen != target_preroll:
+                self._pre_roll = deque(self._pre_roll, maxlen=target_preroll)
         if allow_barge_in is not None:
             self.allow_barge_in = bool(allow_barge_in)
         if ai_speaking is not None:
@@ -140,6 +195,7 @@ class StreamingSileroVAD:
         self._resume_streak = 0
         self._silence_ms = 0
         self._utterance_ms = 0
+        self._speculated_active_index = None
         if clear_pending:
             self._pending = np.zeros(0, dtype=np.float32)
             self._pre_roll.clear()
@@ -191,6 +247,40 @@ class StreamingSileroVAD:
             return result
         return None
 
+    def take_speculative_snapshot(self, min_silence_ms=384, min_voiced_frames=8):
+        """Non-destructively snapshot buffered patient speech once per pause stretch."""
+        if (
+            self.manual
+            or self.pause_mode != 'patient'
+            or not self.speaking
+            or self.ai_speaking
+            or self._last_active_index < min_voiced_frames
+            or self._silence_ms < min_silence_ms
+            or self._speculated_active_index == self._last_active_index
+        ):
+            return None
+        end_idx = min(len(self._utterance_frames), self._last_active_index + 8)
+        frames = self._utterance_frames[:end_idx]
+        if not frames:
+            return None
+        audio = np.concatenate(frames).astype(np.float32, copy=True)
+        if len(audio) < 3200:
+            return None
+        self._speculated_active_index = self._last_active_index
+        return audio, int(self._last_active_index)
+
+    def commit_speculative_turn(self, expected_active_index, min_silence_ms=384):
+        """Commit an open patient-mode utterance early only if no new speech arrived."""
+        if (
+            self.manual
+            or not self.speaking
+            or self.ai_speaking
+            or self._last_active_index != expected_active_index
+            or self._silence_ms < min_silence_ms
+        ):
+            return None
+        return self._finalize_audio(reason='silence')
+
     def _step_frame(self, frame):
         events = []
         if self.ai_speaking and not self.allow_barge_in:
@@ -214,11 +304,16 @@ class StreamingSileroVAD:
         rms = float(np.sqrt(np.mean(frame * frame)))
         prob = self._frame_probability(frame)
 
+        is_patient = self.pause_mode == 'patient'
+        eff_speech_thresh = min(self.speech_threshold, 0.34) if is_patient else self.speech_threshold
+        eff_release_thresh = min(self.release_threshold, 0.22) if is_patient else self.release_threshold
+        eff_onset_normal = min(self.onset_frames_normal, 2) if is_patient else self.onset_frames_normal
+
         if not self.speaking:
             self._pre_roll.append(frame)
-            thresh = self.barge_in_threshold if self.ai_speaking else self.speech_threshold
+            thresh = self.barge_in_threshold if self.ai_speaking else eff_speech_thresh
             rms_ok = rms >= self.barge_in_rms_threshold if self.ai_speaking else rms >= 1e-4
-            need = self.onset_frames_barge_in if self.ai_speaking else self.onset_frames_normal
+            need = self.onset_frames_barge_in if self.ai_speaking else eff_onset_normal
             if prob >= thresh and rms_ok:
                 self._onset_count += 1
                 if self._onset_count >= need:
@@ -238,7 +333,7 @@ class StreamingSileroVAD:
         self._utterance_frames.append(frame)
         self._utterance_ms += self.frame_ms
 
-        if prob >= self.release_threshold:
+        if prob >= eff_release_thresh:
             self._resume_streak += 1
             if self._resume_streak >= 2 or prob >= self.strong_resume_threshold:
                 self._silence_ms = 0

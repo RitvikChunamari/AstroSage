@@ -15,7 +15,7 @@ class SemanticCosmologyCache:
             base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             cache_dir = os.getenv("ASTROSAGE_DATA_DIR", os.path.join(base_dir, "cache"))
             os.makedirs(cache_dir, exist_ok=True)
-            self.cache_file = os.path.join(cache_dir, "semantic_qa_cache_planetarium_v3.json")
+            self.cache_file = os.path.join(cache_dir, "semantic_qa_cache_planetarium_v6.json")
         else:
             self.cache_file = cache_file
 
@@ -59,76 +59,76 @@ class SemanticCosmologyCache:
             except Exception as e:
                 print(f"Error loading cache, re-seeding: {e}")
 
-        # Comprehensive pre-seeded cosmology foundational Q&A pairs
+        # Comprehensive pre-seeded cosmology foundational Q&A pairs (grounded, natural, non-dramatic)
         seeds = [
             {
                 "question": "What is the estimated age of the universe?",
-                "answer": "The universe is about 13.8 billion years old. Scientists estimate its age by studying its expansion and the faint light left over from the early universe. Would you like to know how astronomers measure that expansion?",
+                "answer": "The universe is about 13.8 billion years old, measured from the cosmic microwave background and the expansion of space.",
                 "visual_id": "esa_planck_cmb"
             },
             {
                 "question": "How old is the universe?",
-                "answer": "The universe is about 13.8 billion years old. One of our main clues is the cosmic microwave background, light that has been traveling through space since the early universe. Would you like to explore what that early light tells us?",
+                "answer": "It's roughly 13.8 billion years old, based on satellite measurements of early background radiation from the Big Bang.",
                 "visual_id": "esa_planck_cmb"
             },
             {
                 "question": "What is a black hole?",
-                "answer": "A black hole is a region where gravity is so strong that even light cannot escape once it crosses a boundary called the event horizon. Some form when massive stars collapse at the end of their lives. Would you like to know how astronomers detect black holes?",
+                "answer": "A black hole is a region where matter is packed so densely that its gravity stops anything, including light, from escaping.",
                 "visual_id": "eht_sagittarius_a"
             },
             {
                 "question": "What is the black hole at the center of the Milky Way?",
-                "answer": "The black hole at the center of the Milky Way is called Sagittarius A star. It has about four million times the mass of the Sun, and astronomers study it by tracking nearby stars and observing the hot gas around it. Would you like to explore how nearby stars reveal its mass?",
+                "answer": "That's Sagittarius A star, a supermassive black hole with about four million times the mass of our Sun.",
                 "visual_id": "eht_sagittarius_a"
             },
             {
                 "question": "What is dark matter?",
-                "answer": "Dark matter is matter we detect through its gravitational effects rather than through light. It helps explain how galaxies move, but we still don't know what it is made of. Would you like to know how a galaxy's motion reveals dark matter?",
+                "answer": "Dark matter is unseen mass that doesn't emit or absorb light, yet its gravity helps hold galaxies together.",
                 "visual_id": "jwst_deep_field"
             },
             {
                 "question": "What is dark energy?",
-                "answer": "Dark energy is the name scientists give to whatever is causing the expansion of the universe to speed up. We can measure that acceleration, but its physical cause is still an open question. Would you like to explore how astronomers measure that acceleration?",
+                "answer": "Dark energy is the name astronomers give to whatever is causing the expansion of the universe to speed up over time.",
                 "visual_id": "jwst_deep_field"
             },
             {
                 "question": "What are the Pillars of Creation?",
-                "answer": "The Pillars of Creation are tall clouds of gas and dust in the Eagle Nebula. Stars are forming inside them, and infrared observations help us see through some of the dust. Would you like to know how stars form inside these clouds?",
+                "answer": "They're dense columns of cool gas and dust inside the Eagle Nebula where new stars are actively forming.",
                 "visual_id": "jwst_pillars_of_creation"
             },
             {
                 "question": "Tell me about Chandrayaan 3",
-                "answer": "Chandrayaan-3 is India's lunar mission that landed near the Moon's south pole in August 2023. Its rover studied the surface and detected elements including sulfur. Would you like to explore how its rover studied the lunar surface?",
+                "answer": "Chandrayaan-3 was India's 2023 lunar mission that became the first to soft-land near the Moon's south pole and detect sulfur in the soil.",
                 "visual_id": "isro_chandrayaan3_moon"
             },
             {
                 "question": "What did ISRO discover on the Moon?",
-                "answer": "Instruments aboard Chandrayaan-1 found evidence of water molecules on the Moon. Later, the Chandrayaan-3 rover detected sulfur and other elements in the surface material near its landing site. Would you like to know why finding water on the Moon matters?",
+                "answer": "ISRO's Chandrayaan missions confirmed water molecules on the lunar surface and measured sulfur and other elements near the south pole.",
                 "visual_id": "isro_chandrayaan3_moon"
             },
             {
                 "question": "What is the James Webb Space Telescope?",
-                "answer": "The James Webb Space Telescope observes the universe mainly in infrared light. That lets it study distant galaxies, stars forming inside dusty clouds, and the atmospheres of planets beyond our solar system. Would you like to explore how infrared light reveals hidden stars?",
+                "answer": "James Webb is an infrared space telescope that can see through thick dust clouds and observe some of the earliest galaxies.",
                 "visual_id": "jwst_deep_field"
             },
             {
                 "question": "What is the Cosmic Microwave Background?",
-                "answer": "The cosmic microwave background is light released when the universe was about 380,000 years old. As space expanded, that light stretched into microwaves that we can still measure today. Would you like to know what this light tells us about the early universe?",
+                "answer": "It's faint thermal radiation left over from about 380,000 years after the Big Bang, stretched into microwaves as space expanded.",
                 "visual_id": "esa_planck_cmb"
             },
             {
                 "question": "What is gravitational lensing?",
-                "answer": "Gravitational lensing happens when the gravity of a massive object bends the path of light passing nearby. It can make a distant galaxy appear magnified or stretched, helping astronomers study objects that would otherwise be harder to see. Would you like to explore what a lensed galaxy looks like?",
+                "answer": "Gravitational lensing happens when a massive galaxy or cluster bends light from objects behind it, magnifying and curving their images.",
                 "visual_id": "jwst_deep_field"
             },
             {
                 "question": "Hello how are you today?",
-                "answer": "Hello, welcome. I'm ready to help with your astronomy questions. What would you like to explore?",
+                "answer": "Hey, I'm doing well, thanks for asking. What would you like to talk about today?",
                 "visual_id": "jwst_deep_field"
             },
             {
                 "question": "Hi AstroSage",
-                "answer": "Hi, welcome to AstroSage. What would you like to learn about today?",
+                "answer": "Hey there. What would you like to ask about space today?",
                 "visual_id": "jwst_deep_field"
             }
         ]

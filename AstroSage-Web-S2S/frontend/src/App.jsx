@@ -6,26 +6,37 @@ import DeepDiveView from './deepdive/DeepDiveView';
 import CelestialSortingView from './tokens/CelestialSortingView';
 import ErrorBoundary from './components/ErrorBoundary';
 import VoiceNameButton from './components/VoiceNameButton';
+import WelcomeSetupScreen from './components/WelcomeSetupScreen';
+import { getVoiceCharacterPreset, normalizeVoiceCharacterId } from './audio/voiceCharacters';
+import { applyThemeScheme, readNightPreference, subscribeThemeStorage } from './theme/themePreference';
 import './trivia/trivia.css';
 import './tokens/tokens.css';
 
 export default function App() {
   const [mode, setMode] = useState('home');
-  const [night, setNight] = useState(() => { try { return localStorage.getItem('astrosage-planetarium-theme') !== 'day'; } catch { return true; } });
+  const [night, setNight] = useState(readNightPreference);
   
-  // Platform-wide Explorer Name Identity
+  // Platform-wide Explorer Name & AI Voice Persona Identity
   const [explorerName, setExplorerName] = useState(() => {
     try { return localStorage.getItem('astrosage-explorer-name') || ''; }
     catch { return ''; }
+  });
+  const [voiceCharacter, setVoiceCharacter] = useState(() => {
+    try { return normalizeVoiceCharacterId(localStorage.getItem('astrosage-voice-character')); }
+    catch { return normalizeVoiceCharacterId(null); }
+  });
+  const [showSetupScreen, setShowSetupScreen] = useState(() => {
+    try { return localStorage.getItem('astrosage-setup-complete') !== '1'; }
+    catch { return true; }
   });
   const [showCallsignModal, setShowCallsignModal] = useState(false);
   const [tempCallsign, setTempCallsign] = useState('');
 
   useEffect(() => {
-    document.documentElement.dataset.theme = night ? 'night' : 'day';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', night ? '#101417' : '#eeece5');
-    try { localStorage.setItem('astrosage-planetarium-theme', night ? 'night' : 'day'); } catch {}
+    applyThemeScheme(night);
   }, [night]);
+
+  useEffect(() => subscribeThemeStorage(setNight), []);
 
   useEffect(() => {
     if (!showCallsignModal) return;
@@ -45,13 +56,40 @@ export default function App() {
     } catch {}
   };
 
+  const updateVoiceCharacter = (cid) => {
+    const clean = normalizeVoiceCharacterId(cid);
+    setVoiceCharacter(clean);
+    try { localStorage.setItem('astrosage-voice-character', clean); } catch {}
+  };
+
+  const handleCompleteSetup = ({ explorerName: nextName, voiceCharacter: nextChar }) => {
+    updateExplorerName(nextName);
+    updateVoiceCharacter(nextChar);
+    try { localStorage.setItem('astrosage-setup-complete', '1'); } catch {}
+    setShowSetupScreen(false);
+  };
+
   const navigate = next => {
     try { setNight(localStorage.getItem('astrosage-planetarium-theme') !== 'day'); } catch {}
     setMode(next); window.scrollTo(0, 0);
   };
 
-  if (mode === 'ai') return <ErrorBoundary onReset={() => setMode('home')}><InteractiveAI explorerName={explorerName} onNavigate={navigate} /></ErrorBoundary>;
-  if (mode === 'deepdive') return <ErrorBoundary onReset={() => setMode('home')}><DeepDiveView explorerName={explorerName} onNavigate={navigate} /></ErrorBoundary>;
+  if (showSetupScreen && mode === 'home') {
+    return (
+      <WelcomeSetupScreen
+        initialName={explorerName}
+        initialCharacter={voiceCharacter}
+        night={night}
+        allowBack={(() => { try { return localStorage.getItem('astrosage-setup-complete') === '1'; } catch { return false; } })()}
+        onBack={() => setShowSetupScreen(false)}
+        onToggleTheme={() => setNight(v => !v)}
+        onComplete={handleCompleteSetup}
+      />
+    );
+  }
+
+  if (mode === 'ai') return <ErrorBoundary onReset={() => setMode('home')}><InteractiveAI explorerName={explorerName} voiceCharacter={voiceCharacter} onChangeVoiceCharacter={updateVoiceCharacter} onNavigate={navigate} /></ErrorBoundary>;
+  if (mode === 'deepdive') return <ErrorBoundary onReset={() => setMode('home')}><DeepDiveView explorerName={explorerName} voiceCharacter={voiceCharacter} onChangeVoiceCharacter={updateVoiceCharacter} onNavigate={navigate} /></ErrorBoundary>;
   if (mode === 'sorting') return <ErrorBoundary onReset={() => setMode('home')}><CelestialSortingView explorerName={explorerName} onUpdateExplorerName={updateExplorerName} onNavigate={navigate} /></ErrorBoundary>;
   if (mode === 'trivia') return <ErrorBoundary onReset={() => setMode('home')}><TriviaView explorerName={explorerName} onUpdateExplorerName={updateExplorerName} onNavigate={navigate} /></ErrorBoundary>;
 
@@ -66,6 +104,16 @@ export default function App() {
       <p className="brand-description">Your personal<br />planetarium.</p>
       
       <div className="header-controls">
+        <button
+          className="theme-button masthead-callsign-btn"
+          data-testid="open-voice-setup-btn"
+          onClick={() => setShowSetupScreen(true)}
+          title="Change explorer name and AI voice character"
+          aria-label="Open Name and AI Voice Setup"
+        >
+          <Sparkles size={14} />
+          <span>Voice: {getVoiceCharacterPreset(voiceCharacter).name}</span>
+        </button>
         {explorerName ? (
           <button 
             className="theme-button masthead-callsign-btn" 

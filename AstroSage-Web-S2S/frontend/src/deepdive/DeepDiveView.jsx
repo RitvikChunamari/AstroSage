@@ -9,6 +9,8 @@ import AcousticDock from '../components/AcousticDock';
 import SpeechSetup from '../components/SpeechSetup';
 import { useS2SVoiceSession } from '../audio/useS2SVoiceSession';
 import { buildDeepDiveContextMessage } from '../audio/wsProtocol';
+import { applyThemeScheme, readNightPreference, subscribeThemeStorage } from '../theme/themePreference';
+import { bindDialogLightDismiss } from '../components/dialogLightDismiss';
 import {
   shouldStartProxied,
   canProxyHttpsUrl,
@@ -79,7 +81,12 @@ function QnaVisualThumb({ visual, onInspect }) {
   );
 }
 
-export default function DeepDiveView({ explorerName = '', onNavigate }) {
+export default function DeepDiveView({
+  explorerName = '',
+  voiceCharacter = 'experienced_astrophysicist',
+  onChangeVoiceCharacter = null,
+  onNavigate,
+}) {
   const [selectedTopicId, setSelectedTopicId] = useState(null);
   const [activeChapterIndex, setActiveChapterIndex] = useState(0);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
@@ -98,21 +105,13 @@ export default function DeepDiveView({ explorerName = '', onNavigate }) {
   const [chapterTtsError, setChapterTtsError] = useState('');
   const [autoTour, setAutoTour] = useState(false);
 
-  const [night, setNight] = useState(() => {
-    try {
-      return localStorage.getItem('astrosage-planetarium-theme') !== 'day';
-    } catch {
-      return true;
-    }
-  });
+  const [night, setNight] = useState(readNightPreference);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = night ? 'night' : 'day';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', night ? '#101417' : '#eeece5');
-    try {
-      localStorage.setItem('astrosage-planetarium-theme', night ? 'night' : 'day');
-    } catch {}
+    applyThemeScheme(night);
   }, [night]);
+
+  useEffect(() => subscribeThemeStorage(setNight), []);
 
   const currentTopic = selectedTopicId ? getTopicById(selectedTopicId) : null;
   const currentChapter = currentTopic ? currentTopic.chapters[activeChapterIndex] || currentTopic.chapters[0] : null;
@@ -201,6 +200,9 @@ export default function DeepDiveView({ explorerName = '', onNavigate }) {
     undoClear,
   } = useS2SVoiceSession({
     contextMessage,
+    explorerName,
+    voiceCharacter,
+    onChangeVoiceCharacter,
     externalPlaying: isPlayingAudio || audioLoading,
     onBeforeTurnStart: handleBeforeTurnStart,
   });
@@ -321,17 +323,6 @@ export default function DeepDiveView({ explorerName = '', onNavigate }) {
     };
   }, [selectedTopicId, activeChapterIndex, speakChapterText, stopChapterAudio]);
 
-  useEffect(() => {
-    const dlg = lightboxDialogRef.current;
-    if (!dlg) return;
-    if (isModalOpen) {
-      if (!dlg.open) dlg.showModal();
-    } else {
-      if (dlg.open) dlg.close();
-      expandTriggerRef.current?.focus();
-    }
-  }, [isModalOpen]);
-
   const openLightbox = useCallback((overrideVisual = null) => {
     setLightboxOverrideVisual(overrideVisual);
     setIsModalOpen(true);
@@ -341,6 +332,18 @@ export default function DeepDiveView({ explorerName = '', onNavigate }) {
     setIsModalOpen(false);
     setLightboxOverrideVisual(null);
   }, []);
+
+  useEffect(() => {
+    const dlg = lightboxDialogRef.current;
+    if (!dlg) return;
+    if (isModalOpen) {
+      if (!dlg.open) dlg.showModal();
+    } else {
+      if (dlg.open) dlg.close();
+      expandTriggerRef.current?.focus();
+    }
+    return bindDialogLightDismiss(dlg, closeLightbox);
+  }, [isModalOpen, closeLightbox]);
 
   const rewindAudio = (sec = 10) => {
     if (chapterAudioRef.current) {
@@ -971,6 +974,8 @@ export default function DeepDiveView({ explorerName = '', onNavigate }) {
                 onSendText={sendTextQuery}
                 connected={connected}
                 error={error}
+                voiceCharacter={voiceCharacter}
+                onSelectVoiceCharacter={onChangeVoiceCharacter}
                 extraBusy={isPlayingAudio || audioLoading}
                 extraStatusHint={
                   isPlayingAudio
@@ -989,17 +994,14 @@ export default function DeepDiveView({ explorerName = '', onNavigate }) {
 
       <dialog
         ref={lightboxDialogRef}
+        closedby="any"
         className="deepdive-lightbox"
         aria-label={lightboxVisual?.title || 'Inspect observatory imagery'}
         onCancel={(e) => {
           e.preventDefault();
           closeLightbox();
         }}
-        onClick={(e) => {
-          if (e.target === lightboxDialogRef.current) {
-            closeLightbox();
-          }
-        }}
+        onClose={closeLightbox}
       >
         <div className="lightbox-chrome">
           <div className="lightbox-title">

@@ -4,25 +4,23 @@ import ConversationBox from './components/ConversationBox';
 import AcousticDock from './components/AcousticDock';
 import SpeechSetup from './components/SpeechSetup';
 import { useS2SVoiceSession } from './audio/useS2SVoiceSession';
+import { applyThemeScheme, readNightPreference, subscribeThemeStorage } from './theme/themePreference';
 import { Moon, Sun, Orbit } from 'lucide-react';
 
-export default function InteractiveAI({ onNavigate }) {
+export default function InteractiveAI({
+  explorerName = '',
+  voiceCharacter = 'experienced_astrophysicist',
+  onChangeVoiceCharacter = null,
+  onNavigate,
+}) {
   const [showSpeechSetup, setShowSpeechSetup] = useState(false);
-  const [nightMode, setNightMode] = useState(() => {
-    try {
-      return localStorage.getItem('astrosage-planetarium-theme') !== 'day';
-    } catch {
-      return true;
-    }
-  });
+  const [nightMode, setNightMode] = useState(readNightPreference);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = nightMode ? 'night' : 'day';
-    try {
-      localStorage.setItem('astrosage-planetarium-theme', nightMode ? 'night' : 'day');
-    } catch {}
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', nightMode ? '#101417' : '#eeece5');
+    applyThemeScheme(nightMode);
   }, [nightMode]);
+
+  useEffect(() => subscribeThemeStorage(setNightMode), []);
 
   const {
     voiceMode,
@@ -34,6 +32,9 @@ export default function InteractiveAI({ onNavigate }) {
     isStreaming,
     streamingText,
     activeVisual,
+    activeCallout,
+    setActiveCallout,
+    inspectVisualRegion,
     connected,
     error,
     clearedMessages,
@@ -48,7 +49,11 @@ export default function InteractiveAI({ onNavigate }) {
     bargeIn,
     clearConversation,
     undoClear,
-  } = useS2SVoiceSession();
+  } = useS2SVoiceSession({
+    explorerName,
+    voiceCharacter,
+    onChangeVoiceCharacter,
+  });
 
   return (
     <div className="app-shell">
@@ -91,6 +96,9 @@ export default function InteractiveAI({ onNavigate }) {
             streamingText={streamingText}
             onExplore={sendTextQuery}
             connected={connected}
+            activeCallout={activeCallout}
+            onClearCallout={() => setActiveCallout(null)}
+            onInspectRegion={inspectVisualRegion}
           />
           <ConversationBox
             messages={messages}
@@ -121,6 +129,8 @@ export default function InteractiveAI({ onNavigate }) {
               onSendText={sendTextQuery}
               connected={connected}
               error={error}
+              voiceCharacter={voiceCharacter}
+              onSelectVoiceCharacter={onChangeVoiceCharacter}
             />
           </ConversationBox>
         </div>

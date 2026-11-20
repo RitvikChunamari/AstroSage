@@ -1,5 +1,6 @@
-import React, { useRef, useEffect } from 'react';
-import { Mic, MicOff, Send, Square } from 'lucide-react';
+import React, { useRef, useEffect, useId, useState } from 'react';
+import { Mic, MicOff, Send, Square, SlidersHorizontal } from 'lucide-react';
+import { getVoiceCharacterPreset, VOICE_CHARACTER_PRESETS } from '../audio/voiceCharacters';
 
 export default function AcousticDock({ 
   voiceMode, onVoiceMode, onManualRecord, onCommitTurn, voiceNotice, onSpeechSetup,
@@ -14,12 +15,13 @@ export default function AcousticDock({
   onSendText,
   connected,
   error,
+  voiceCharacter = null,
+  onSelectVoiceCharacter = null,
   inputId = 'cosmic-question',
   inputLabel = 'Ask a question',
   placeholder = 'Ask about the universe…',
   voiceModeId = 'voice-mode',
   extraBusy = false,
-  extraStatusHint = '',
   variant = 'default',
 }) {
   const canvasRef = useRef(null);
@@ -27,10 +29,68 @@ export default function AcousticDock({
   const analyserRef = useRef(null);
   const animFrameRef = useRef(null);
   const appStateRef = useRef(appState);
+  const triggerRef = useRef(null);
+  const popoverRef = useRef(null);
+  const popoverId = useId();
+  const voiceSelectId = useId();
+  const [optionsOpen, setOptionsOpen] = useState(false);
+
+  const supportsPopover =
+    typeof HTMLElement !== 'undefined' &&
+    Object.hasOwn(HTMLElement.prototype, 'popover');
 
   useEffect(() => {
     appStateRef.current = appState;
   }, [appState]);
+
+  const positionPopover = () => {
+    const node = popoverRef.current;
+    const trigger = triggerRef.current;
+    if (!node || !trigger || typeof window === 'undefined') return;
+    const tRect = trigger.getBoundingClientRect();
+    const pRect = node.getBoundingClientRect();
+    const width = pRect.width || 272;
+    const height = pRect.height || 200;
+    const gap = 8;
+    const aboveTop = tRect.top - height - gap;
+    const top = aboveTop >= 8 ? aboveTop : Math.min(window.innerHeight - height - 8, tRect.bottom + gap);
+    const left = Math.max(8, Math.min(tRect.right - width, window.innerWidth - width - 8));
+    node.style.top = `${Math.round(top)}px`;
+    node.style.left = `${Math.round(left)}px`;
+  };
+
+  useEffect(() => {
+    const node = popoverRef.current;
+    if (!node) return undefined;
+    if (supportsPopover) {
+      node.setAttribute('popover', 'auto');
+      const onTogglePopover = (event) => {
+        const isOpen = event.newState === 'open';
+        setOptionsOpen(isOpen);
+        if (isOpen) requestAnimationFrame(positionPopover);
+      };
+      node.addEventListener('toggle', onTogglePopover);
+      return () => node.removeEventListener('toggle', onTogglePopover);
+    }
+    if (!optionsOpen) return undefined;
+    requestAnimationFrame(positionPopover);
+    const onPointerDown = (event) => {
+      if (node.contains(event.target) || triggerRef.current?.contains(event.target)) return;
+      setOptionsOpen(false);
+    };
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setOptionsOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [optionsOpen, supportsPopover]);
 
   useEffect(() => {
     if (!isActive || !stream) {
@@ -111,27 +171,28 @@ export default function AcousticDock({
   }, [isActive, stream, audioContext]);
 
   const busy = ['SPEAKING', 'SPEAKING_TAIL', 'PROCESSING'].includes(appState) || Boolean(extraBusy);
-  const idleHint = extraStatusHint || (isActive ? 'Microphone on' : 'Text or voice, your choice');
+  const activePreset = voiceCharacter ? getVoiceCharacterPreset(voiceCharacter) : null;
+
+  const toggleOptions = () => {
+    const node = popoverRef.current;
+    if (supportsPopover && node?.togglePopover) {
+      node.togglePopover();
+    } else {
+      setOptionsOpen((prev) => !prev);
+    }
+  };
+
   return (
     <div className={`composer${variant && variant !== 'default' ? ` composer-${variant}` : ''}`}>
       {error && <p className="inline-error" role="alert">{error}</p>}
       <form onSubmit={e => { e.preventDefault(); if (textInput.trim() && connected) { onSendText(textInput); setTextInput(''); } }}>
-        <label htmlFor={inputId}>{inputLabel}</label>
+        <label htmlFor={inputId} className="sr-only">{inputLabel}</label>
         <div className="input-row">
           <input id={inputId} name="question" autoComplete="off" type="text" value={textInput} onChange={e => setTextInput(e.target.value)} placeholder={placeholder} />
           <button className="send-button" type="submit" disabled={!textInput.trim() || !connected} aria-label="Send question"><Send size={19} aria-hidden="true" /></button>
         </div>
       </form>
-      <div className="voice-options">
-        <label htmlFor={voiceModeId}>Recording</label>
-        <select id={voiceModeId} value={voiceMode} disabled={isActive} onChange={e => onVoiceMode(e.target.value)}>
-          <option value="automatic">Automatic</option>
-          <option value="patient">Allow longer pauses</option>
-          <option value="manual">Choose when to send</option>
-        </select>
-        <button type="button" className="text-button" disabled={isActive || busy} onClick={onSpeechSetup}>Speech setup</button>
-      </div>
-      {voiceNotice && <p className="input-hint" role="status">{voiceNotice}</p>}
+      {voiceNotice && <p className="input-hint">{voiceNotice}</p>}
       <div className="composer-controls">
         <button type="button" onClick={onToggle} disabled={!connected && !isActive} className={`voice-button ${isActive ? 'voice-active' : ''}`} aria-pressed={isActive}>
           {isActive ? <MicOff size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}<span>{isActive ? 'Turn off mic' : 'Use your voice'}</span>
@@ -139,11 +200,75 @@ export default function AcousticDock({
         {isActive && voiceMode === 'manual' && <button type="button" className="voice-button" disabled={busy} onClick={onManualRecord}>{appState === 'RECORDING' ? 'Send recording' : 'Start recording'}</button>}
         {isActive && voiceMode !== 'manual' && appState === 'RECORDING' && onCommitTurn && (
           <button type="button" className="voice-button" onClick={onCommitTurn}>
-            <Send size={13} aria-hidden="true" /><span>Done / Send now</span>
+            <Send size={13} aria-hidden="true" /><span>Send now</span>
           </button>
         )}
         {isActive && <canvas ref={canvasRef} width={96} height={20} className="voice-waveform" aria-hidden="true" />}
-        {busy ? <button type="button" onClick={onInterrupt} className="stop-button"><Square size={12} fill="currentColor" aria-hidden="true" />Stop</button> : <span className="input-hint">{idleHint}</span>}
+        {busy && <button type="button" onClick={onInterrupt} className="stop-button"><Square size={12} fill="currentColor" aria-hidden="true" />Stop</button>}
+        <div className="audio-options-anchor">
+          <button
+            ref={triggerRef}
+            type="button"
+            className={`audio-options-btn ${optionsOpen ? 'is-open' : ''}`}
+            data-testid="voice-audio-options-btn"
+            aria-haspopup="dialog"
+            aria-expanded={optionsOpen}
+            aria-controls={popoverId}
+            onClick={toggleOptions}
+          >
+            <SlidersHorizontal size={14} aria-hidden="true" />
+            <span>{activePreset ? `Voice · ${activePreset.name}` : 'Audio'}</span>
+          </button>
+          <div
+            ref={popoverRef}
+            id={popoverId}
+            className="audio-options-popover"
+            data-open={optionsOpen ? 'true' : 'false'}
+            aria-label="Voice and audio settings"
+          >
+            {onSelectVoiceCharacter && (
+              <div className="audio-options-field">
+                <label htmlFor={voiceSelectId}>Guide voice</label>
+                <select
+                  id={voiceSelectId}
+                  data-testid="voice-character-select"
+                  value={voiceCharacter || 'experienced_astrophysicist'}
+                  onChange={(e) => onSelectVoiceCharacter(e.target.value)}
+                >
+                  {VOICE_CHARACTER_PRESETS.map((preset) => (
+                    <option key={preset.id} value={preset.id}>
+                      {preset.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div className="audio-options-field">
+              <label htmlFor={voiceModeId}>Recording</label>
+              <select id={voiceModeId} value={voiceMode} disabled={isActive} onChange={e => onVoiceMode(e.target.value)}>
+                <option value="patient">Patient pauses (recommended)</option>
+                <option value="automatic">Quick pauses</option>
+                <option value="manual">Choose when to send</option>
+              </select>
+            </div>
+            {onSpeechSetup && (
+              <div className="audio-options-footer">
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={isActive || busy}
+                  onClick={() => {
+                    if (supportsPopover && popoverRef.current?.hidePopover) popoverRef.current.hidePopover();
+                    else setOptionsOpen(false);
+                    onSpeechSetup();
+                  }}
+                >
+                  Personal speech samples…
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

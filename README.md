@@ -13,10 +13,16 @@ AstroSage is packaged for **zero-configuration, one-click installation and launc
    - Automatically provisions an isolated Python environment, installs dependencies, downloads neural voice weights, and launches the application.
 2. For subsequent launches, double-click **`Start-AstroSage.command`** (or `./start.sh`).
 
-### Windows
-1. Double-click **`Install-AstroSage.bat`**.
-   - Configures the virtual environment, installs Windows packages, verifies models, and launches the browser interface.
-2. For subsequent launches, double-click **`Start-AstroSage.bat`**.
+### Windows (One-Click Standalone Desktop App — Recommended)
+1. Go to the [**AstroSage Releases**](https://github.com/RitvikChunamari/AstroSage/releases/latest) page.
+2. Under **Assets**, download **only `Install-AstroSage-Windows-x64.exe`** (~400 KB).
+   - *(You do **not** need to download `astrosage-win64-app.zip` or `astrosage-llm-8b.part-*` manually—the installer downloads and SHA-256 verifies them for you automatically.)*
+3. Double-click **`Install-AstroSage-Windows-x64.exe`**.
+   - If **Windows Defender SmartScreen** shows *"Windows protected your PC"*, click **More info** → **Run anyway**.
+4. Click **Next** to install. Setup automatically downloads (~5.7 GB one-time) and installs the standalone Electron app, bundled Python 3.12 runtime, Faster-Whisper STT, Kokoro neural TTS voices, and the 8B astronomy brain into `%LOCALAPPDATA%\Programs\AstroSage`, plus creates **Desktop** and **Start Menu** shortcuts (no Admin prompt, Python, Node.js, or Ollama required).
+5. Launch **AstroSage** from your Desktop or Start Menu. After installation, **everything works 100% offline**.
+   - **Pre-downloaded / Offline Folder Option**: If you download `Install-AstroSage-Windows-x64.exe`, `astrosage-win64-app.zip`, and `astrosage-llm-8b.part-00`–`02` into the same folder (or verify with `SHA256SUMS-Windows-x64.txt`), double-clicking `Install-AstroSage-Windows-x64.exe` uses those local files automatically with no extra downloads.
+   - **From Source (Git Clone)**: Developers running from a local repository clone can also use **`Install-AstroSage.bat`** / **`Start-AstroSage.bat`**.
 
 ### Linux / POSIX
 ```bash

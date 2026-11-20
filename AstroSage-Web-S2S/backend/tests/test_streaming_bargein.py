@@ -79,9 +79,19 @@ class StreamingSileroVADTests(unittest.TestCase):
         self.assertLess(normal_end_at, 50)
         self.assertGreater(patient_end_at, 65)
 
-    def test_ai_speaking_suppresses_mic_input_then_resumes_listening_after_done(self):
-        # Clear human speech while AI is talking must NOT interrupt by default
-        vad = StreamingSileroVAD(prob_fn=lambda _: 0.90, ai_speaking=True, pause_mode='normal')
+    def test_ai_speaking_suppresses_mic_when_barge_in_disabled_and_allows_duplex_by_default(self):
+        # Full-duplex default (allow_barge_in=True): clear speech during AI output interrupts immediately
+        vad_duplex = StreamingSileroVAD(prob_fn=lambda _: 0.90, ai_speaking=True, pause_mode='normal')
+        self.assertTrue(vad_duplex.allow_barge_in)
+        self.assertEqual(vad_duplex.silence_duration_ms, 320)
+        duplex_events = []
+        for _ in range(6):
+            duplex_events.extend(vad_duplex.process_pcm16(_pcm_chunk(amplitude=0.08)))
+        self.assertEqual(len([e for e in duplex_events if e['type'] == 'speech_start' and e['barge_in']]), 1)
+        self.assertTrue(vad_duplex.speaking)
+
+        # Opt-out half-duplex (allow_barge_in=False): speech suppressed while AI talks
+        vad = StreamingSileroVAD(prob_fn=lambda _: 0.90, ai_speaking=True, allow_barge_in=False, pause_mode='normal')
         events_while_speaking = []
         for _ in range(12):
             events_while_speaking.extend(vad.process_pcm16(_pcm_chunk(amplitude=0.10)))
@@ -133,7 +143,80 @@ class StreamingSileroVADTests(unittest.TestCase):
 
 
 class WebSocketBargeInTests(unittest.TestCase):
-    def test_streaming_pcm_does_not_interrupt_ai_and_resumes_listening_after_playback(self):
+    def test_streaming_pcm_interrupts_ai_full_duplex_and_captures_barge_in_turn(self):
+        import server
+        from stt import Recognition
+
+        async def fake_stream_answer(chunks, tts_engine, send_json, send_audio):
+            await send_json({'type': 'transcript_start'})
+            async for chunk in chunks:
+                await send_json({'type': 'transcript_chunk', 'text': chunk})
+                await asyncio.sleep(0.05)
+                await send_audio(b'RIFFfakewav')
+            await send_json({'type': 'transcript_end'})
+            await send_json({'type': 'audio_done'})
+
+        class SlowLLM:
+            history = [{'role': 'system', 'content': 'ok'}]
+            async def warmup(self): return None
+            async def generate_response_stream(self, text, context=''):
+                if 'Saturn' in text:
+                    yield 'Saturn has rings. '
+                    await asyncio.sleep(0.25)
+                    yield 'They are icy.'
+                else:
+                    yield 'Mars is red.'
+
+        def fake_recognize(audio, manual=False):
+            return Recognition('Tell me about Mars', 'accepted')
+
+        with patch.object(server, 'AstroSageLLM', SlowLLM), \
+             patch.object(server, 'stream_answer', fake_stream_answer), \
+             patch.object(server, 'recognize_audio', fake_recognize):
+
+            client = TestClient(server.app)
+            with client.websocket_connect('/ws') as ws:
+                ws.send_json({'type': 'voice_settings', 'stream_vad': True, 'pause_mode': 'normal'})
+                ws.send_json({'type': 'user_text', 'text': 'Tell me about Saturn'})
+
+                turn1_id = None
+                while True:
+                    msg = ws.receive_json()
+                    if msg.get('type') == 'transcript_start':
+                        turn1_id = msg.get('turn_id')
+                        break
+
+                self.assertIsNotNone(turn1_id)
+
+                # User speaks mid-reply -> full-duplex barge-in cancels turn 1 and starts turn 2
+                ws.send_json({'type': 'playback_state', 'playing': True})
+                probs = iter([0.92] * 6 + [0.05] * 25)
+                with patch('speech_detection.StreamingSileroVAD._frame_probability', side_effect=lambda *_: next(probs, 0.05)):
+                    for idx in range(31):
+                        ws.send_bytes(_pcm_chunk(amplitude=0.08 if idx < 6 else 0.0005))
+
+                events = []
+                turn2_id = None
+                turn2_text = []
+                for _ in range(35):
+                    raw = ws.receive()
+                    if raw.get('text'):
+                        ev = json.loads(raw['text'])
+                        events.append(ev)
+                        if ev.get('type') == 'transcript_start' and ev.get('turn_id') != turn1_id:
+                            turn2_id = ev.get('turn_id')
+                        elif ev.get('type') == 'transcript_chunk' and ev.get('turn_id') == turn2_id:
+                            turn2_text.append(ev.get('text', ''))
+                        elif ev.get('type') == 'audio_done' and turn2_id and ev.get('turn_id') == turn2_id:
+                            break
+
+                self.assertTrue(any(e.get('type') == 'interrupted' and e.get('turn_id') == turn1_id for e in events))
+                self.assertTrue(any(e.get('type') == 'vad_state' and e.get('state') == 'speech_start' and e.get('barge_in') for e in events))
+                self.assertIsNotNone(turn2_id)
+                self.assertGreater(turn2_id, turn1_id)
+                self.assertIn('Mars', ''.join(turn2_text))
+
+    def test_streaming_pcm_half_duplex_opt_out_does_not_interrupt_ai(self):
         import server
         from stt import Recognition
 
@@ -166,7 +249,7 @@ class WebSocketBargeInTests(unittest.TestCase):
 
             client = TestClient(server.app)
             with client.websocket_connect('/ws') as ws:
-                ws.send_json({'type': 'voice_settings', 'stream_vad': True, 'pause_mode': 'normal'})
+                ws.send_json({'type': 'voice_settings', 'stream_vad': True, 'pause_mode': 'normal', 'allow_barge_in': False})
                 ws.send_json({'type': 'user_text', 'text': 'Tell me about Saturn'})
 
                 # Wait until turn 1 starts streaming
@@ -179,13 +262,12 @@ class WebSocketBargeInTests(unittest.TestCase):
 
                 self.assertIsNotNone(turn1_id)
 
-                # Send spoken PCM during active AI speech -> MUST NOT cancel turn 1
+                # Send spoken PCM during active AI speech -> MUST NOT cancel turn 1 when opted out
                 ws.send_json({'type': 'playback_state', 'playing': True})
                 with patch('speech_detection.StreamingSileroVAD._frame_probability', return_value=0.95):
                     for _ in range(8):
                         ws.send_bytes(_pcm_chunk(amplitude=0.08))
 
-                # Collect remainder of turn 1; confirm zero interrupted events and clean audio_done
                 saw_interrupted = False
                 saw_turn1_audio_done = False
                 turn1_text = []
@@ -228,6 +310,58 @@ class WebSocketBargeInTests(unittest.TestCase):
                 self.assertIsNotNone(turn2_id)
                 self.assertGreater(turn2_id, turn1_id)
                 self.assertIn('Mars', ''.join(turn2_text))
+
+    def test_ws_emits_audio_stream_start_for_streaming_pcm_and_resolves_fast_whisper(self):
+        import server
+        import stt as stt_mod
+        from pathlib import Path
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            hub = Path(tmp)
+            snap = hub / 'models--mlx-community--whisper-small-mlx-q4' / 'snapshots' / 's1'
+            snap.mkdir(parents=True)
+            (snap / 'config.json').write_text('{}')
+            resolved = stt_mod._resolve_default_whisper_model(hub_base=hub)
+            self.assertEqual(resolved, str(snap))
+
+        class StreamingMockTTS:
+            active_engine = 'soprano'
+            supports_streaming = True
+            supports_emotion = True
+            sample_rate = 32000
+
+            async def stream_audio(self, text, emotion=None):
+                yield b'\x01\x00' * 160
+                yield b'\x02\x00' * 160
+
+        class FastLLM:
+            history = [{'role': 'system', 'content': 'ok'}]
+            async def warmup(self): return None
+            async def generate_response_stream(self, text, context=''):
+                yield 'Pulsars spin remarkably fast.'
+
+        with patch.object(server, 'AstroSageLLM', FastLLM), \
+             patch.object(server, 'tts', StreamingMockTTS()):
+            client = TestClient(server.app)
+            with client.websocket_connect('/ws') as ws:
+                ws.send_json({'type': 'user_text', 'text': 'Tell me about pulsars'})
+                events = []
+                binary_frames = []
+                for _ in range(20):
+                    msg = ws.receive()
+                    if msg.get('bytes'):
+                        binary_frames.append(msg['bytes'])
+                    elif msg.get('text'):
+                        ev = json.loads(msg['text'])
+                        events.append(ev)
+                        if ev.get('type') == 'audio_done':
+                            break
+                stream_starts = [e for e in events if e.get('type') == 'audio_stream_start']
+                self.assertEqual(len(stream_starts), 1)
+                self.assertEqual(stream_starts[0]['format'], 'pcm_s16le')
+                self.assertEqual(stream_starts[0]['sample_rate'], 32000)
+                self.assertGreaterEqual(len(binary_frames), 2)
 
     def test_commit_turn_forces_immediate_stt_and_legacy_float32_still_works(self):
         import server
@@ -290,6 +424,88 @@ class WebSocketBargeInTests(unittest.TestCase):
                     if ev.get('type') == 'audio_done':
                         break
                 self.assertIn('Explain pulsars', ''.join(chunks))
+
+    def test_smart_turn_commits_complete_turns_fast_and_holds_incomplete_dysarthric_pauses(self):
+        import server
+        from stt import Recognition
+
+        async def fast_stream(chunks, tts_engine, send_json, send_audio):
+            await send_json({'type': 'transcript_start'})
+            async for chunk in chunks:
+                await send_json({'type': 'transcript_chunk', 'text': chunk})
+                await send_audio(b'RIFFfakewav')
+            await send_json({'type': 'transcript_end'})
+            await send_json({'type': 'audio_done'})
+
+        class EchoLLM:
+            history = [{'role': 'system', 'content': 'ok'}]
+            async def warmup(self, *_a): return None
+            async def generate_response_stream(self, text, context=''):
+                yield f'Answer for {text}.'
+
+        stt_calls = []
+        def smart_recognize(audio, manual=False):
+            stt_calls.append(len(audio))
+            # First partial snapshot (< 0.85s) is an incomplete pause; full continuation is complete
+            if len(stt_calls) == 1:
+                return Recognition('Tell me about', 'accepted')
+            if len(stt_calls) == 2:
+                return Recognition('Tell me about Saturn rings', 'accepted')
+            return Recognition('What is a nebula', 'accepted')
+
+        # 1) Patient mode: 10 voiced frames + 13 silent frames (~416ms) triggers speculative STT;
+        # incomplete "Tell me about" MUST keep holding until user resumes and finishes cleanly!
+        # 2) Then a complete "What is a nebula" commits early via smart_turn reusing prefetched STT.
+        with patch.object(server, 'AstroSageLLM', EchoLLM), \
+             patch.object(server, 'stream_answer', fast_stream), \
+             patch.object(server, 'recognize_audio', smart_recognize):
+            client = TestClient(server.app)
+            with client.websocket_connect('/ws') as ws:
+                ws.send_json({'type': 'voice_settings', 'stream_vad': True, 'pause_mode': 'patient'})
+
+                probs_turn1 = iter([0.85] * 10 + [0.05] * 14 + [0.85] * 10 + [0.05] * 72)
+                with patch('speech_detection.StreamingSileroVAD._frame_probability', side_effect=lambda *_: next(probs_turn1, 0.05)):
+                    # Phrase 1 + 448ms pause
+                    for i in range(24):
+                        ws.send_bytes(_pcm_chunk(amplitude=0.06 if i < 10 else 0.0002))
+                    # Yield event loop briefly so speculative STT runs during pause
+                    import time
+                    time.sleep(0.05)
+                    # User resumes after breathing -> completes phrase + waits
+                    for i in range(82):
+                        ws.send_bytes(_pcm_chunk(amplitude=0.06 if i < 10 else 0.0002))
+
+                transcripts = []
+                for _ in range(30):
+                    raw = ws.receive()
+                    if raw.get('text'):
+                        ev = json.loads(raw['text'])
+                        if ev.get('type') == 'transcript':
+                            transcripts.append(ev.get('text'))
+                        elif ev.get('type') == 'audio_done':
+                            break
+                self.assertEqual(transcripts, ['Tell me about Saturn rings'])
+
+                # Turn 2: Complete question triggers early Smart-Turn commit at ~400ms pause (ZERO duplicate STT call!)
+                ws.send_json({'type': 'playback_state', 'playing': False})
+                calls_before_turn2 = len(stt_calls)
+                probs_turn2 = iter([0.85] * 10 + [0.05] * 14)
+                with patch('speech_detection.StreamingSileroVAD._frame_probability', side_effect=lambda *_: next(probs_turn2, 0.05)):
+                    for i in range(24):
+                        ws.send_bytes(_pcm_chunk(amplitude=0.06 if i < 10 else 0.0002))
+
+                t2_events = []
+                for _ in range(30):
+                    raw = ws.receive()
+                    if raw.get('text'):
+                        ev = json.loads(raw['text'])
+                        t2_events.append(ev)
+                        if ev.get('type') == 'audio_done':
+                            break
+                self.assertTrue(any(e.get('type') == 'vad_state' and e.get('state') == 'speech_end' and e.get('reason') == 'smart_turn' for e in t2_events))
+                self.assertTrue(any(e.get('type') == 'transcript' and e.get('text') == 'What is a nebula' for e in t2_events))
+                # Only 1 STT execution for turn 2 (prefetched result reused without duplicate recognize_audio!)
+                self.assertEqual(len(stt_calls) - calls_before_turn2, 1)
 
 
 if __name__ == '__main__':

@@ -724,18 +724,28 @@
 
 /* CHAPTER CONTENT PANE */
 .chapter-content-pane {
+  --scrollbar-thumb: var(--line, #343d42);
+  --scrollbar-track: transparent;
   flex: 1;
   overflow-y: auto;
   padding-right: 6px;
   margin-bottom: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-.chapter-content-pane::-webkit-scrollbar {
-  width: 4px;
-}
+@supports not (scrollbar-color: auto) {
+  .chapter-content-pane {
+    scrollbar-width: auto;
+  }
 
-.chapter-content-pane::-webkit-scrollbar-thumb {
-  background: var(--line, #343d42);
+  .chapter-content-pane::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .chapter-content-pane::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+  }
 }
 
 .chapter-header {
@@ -1663,20 +1673,17 @@
 
 .deepdive-lightbox {
   display: none;
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  max-width: 100vw;
-  max-height: 100vh;
-  margin: 0;
-  padding: 24px 36px;
+  width: min(1200px, 94vw);
+  max-height: 92svh;
+  margin: auto;
+  padding: 24px 28px;
   background: rgba(10, 12, 14, 0.96);
-  border: none;
+  border: 1px solid var(--line, #343d42);
   color: #fff;
   z-index: 9999;
   flex-direction: column;
   box-sizing: border-box;
+  overflow: auto;
 }
 
 .deepdive-lightbox[open] {
@@ -1772,7 +1779,7 @@
 
 .lightbox-image {
   max-width: 100%;
-  max-height: 80vh;
+  max-height: 70svh;
   object-fit: contain;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);
 }

@@ -42,10 +42,20 @@ AstroSage is an offline-capable, standalone planetarium and astronomy experience
   - Compact 1-line voice status bar and 1-line keyboard shortcuts hint.
   - Fluid, buttery smooth CSS transitions (`cubic-bezier(0.16, 1, 0.3, 1)`).
 
-## Voice Engine: `hexgrad/Kokoro-82M`
-- TTS engine standardized on **`hexgrad/Kokoro-82M`** using `kokoro-onnx` with `kokoro-v1.0.onnx` and `voices-v1.0.bin`.
-- Flagship voice set to `af_heart` (with `bm_george` as fallback).
-- Speech-to-text (Whisper) and dysarthric speech transcription pipelines are strictly preserved and untouched.
+## Voice Engine & Gemini-Live Low-Latency Streaming Pipeline (November 2026)
+- **Primary Streaming TTS & VoiceDesign Character Personas (`backend/tts.py`, `backend/services/voice_characters.py`, `backend/voices/characters/`)**:
+  - **First-launch Explorer Name & AI Voice Setup Screen (`frontend/src/components/WelcomeSetupScreen.jsx`, `frontend/src/App.jsx`)**: Presents an onboarding gate on initial launch (`astrosage-setup-complete !== '1'`) to register Explorer Name (`astrosage-explorer-name`) and preview/select between:
+    - **Cosmic Poet** (`cosmic_poet`): `1.7B-VoiceDesign-4bit` anchor inspired by Carl Sagan’s unhurried poetic documentary cadence, streamed at `~205 ms` TTFA (`RTF ≈ 0.38`, `24 kHz` `pcm_s16le`) via cached ICL cloning in `Qwen3-TTS-12Hz-0.6B-Base-4bit` + matching `AstroSageLLM` persona direction.
+    - **Astrophysicist Host** (`astrophysicist_host`): `1.7B-VoiceDesign-4bit` anchor inspired by Neil deGrasse Tyson’s vibrant baritone storytelling cadence, streamed at `~198 ms` TTFA (`RTF ≈ 0.39`, `24 kHz` `pcm_s16le`) + matching `AstroSageLLM` persona direction.
+    - **AstroSage Live** (`astrosage`): `mlx-community/Soprano-80M-bf16` (`32 kHz` sliding-window Vocos PCM streaming with `repetition_penalty=1.2` + freeze guards).
+  - Returns to main experiences cleanly and exposes a persistent masthead switcher (`Name & Voice`) plus an inline character switcher in `ConversationBox.jsx`.
+  - Voice characters and explorer name sync via `/ws` (`set_persona`) and `/api/voice/characters` / `/api/voice/characters/{id}/preview`.
+- **Fast Local STT (`backend/stt.py`)**: Defaults to cached/bundled `mlx-community/whisper-small-mlx-q4` (~`197–233 ms`) with startup `warmup_stt()` and `ASTROSAGE_WHISPER_MODEL` override.
+- **Clause Flushing & Prompt Cleanliness (`backend/speech_pipeline.py`, `backend/services/emotion_engine.py`)**: `take_clauses(..., first_chunk=True)` flushes natural opening clauses (`>= 5` words at `, ; : —` or `. ! ?`) straight into streaming TTS while `astrosage:8b` streams tokens; `extract_inline_directives` strips both `[emotion:...]`/`[point:...]` and bare `[Excited]` tags before display/TTS.
+- **Gapless WebAudio Player & Full-Duplex Barge-In (`frontend/public/audio/pcm-player-worklet.js`, `frontend/src/audio/pcmPlayer.js`, `frontend/src/audio/turnState.js`, `frontend/src/audio/useS2SVoiceSession.js`, `backend/speech_detection.py`)**:
+  - `StreamPcmPlayer` drives an `AudioWorkletProcessor` circular `Float32` ring buffer with continuous linear resampling (`32 kHz`/`24 kHz` -> device rate), click-free fade-in/out, and `< 5 ms` `clear` on barge-in (preserving WAV fallback for audition/Deep Dive).
+  - Full-duplex barge-in (`allow_barge_in=True` in `automatic`/`patient` modes, `normal` silence pause `320 ms`, AEC-tuned `barge_in_threshold=0.62`, `barge_in_rms_threshold=0.008`, `onset_frames_barge_in=4`): user speech interrupts mid-reply seamlessly and emits `{"type": "interrupted"}`; explicit Stop button & `manual` half-duplex opt-out preserved.
+- **Offline App Bundle (`/Users/ritvik/Applications/AstroSage.app`)**: Synced `frontend/dist`, backend modules, `voices/characters/`, dereferenced `Soprano-80M-bf16` (`runtime/soprano`), `Qwen3-TTS-12Hz-0.6B-Base-4bit` (`runtime/qwen3`), and `whisper-small-mlx-q4` (`runtime/whisper`), verified with ad-hoc deep codesign and isolated `HF_HUB_OFFLINE=1` execution.
 
 ## CU Boulder Astrophysics & Fiske Planetarium Knowledge + Daily Harvester
 - **Dedicated Knowledge Dossiers (`services/cu_knowledge.py`)**:
@@ -60,15 +70,13 @@ AstroSage is an offline-capable, standalone planetarium and astronomy experience
 - **Round Composition**:
   - Every 6-question round randomly features 1 guaranteed CU Boulder astrophysics question (`cu_slot = random.randint(1, 6)`).
 
-## Speech & Half-Duplex Turn-Taking Architecture
-- **Streaming Neural VAD (`StreamingSileroVAD`, `AudioWorklet`, & Post-Reply Auto-Listening)**:
-  - **Voice interruption disabled by default (November 2026)**: Automatic microphone barge-in was removed in favor of reliable half-duplex turn-taking. While AstroSage is thinking (`PROCESSING`) or speaking (`SPEAKING`, `SPEAKING_TAIL`), mic streaming is muted client-side (`canAcceptSpeechTrigger`) and `StreamingSileroVAD(allow_barge_in=False)` ignores incoming mic audio and clears uncommitted buffers. Explicit manual **Stop** (`{"type": "interrupt"}`) remains available as a UI button.
-  - **Automatic post-reply listening**: Once AI playback drains (`PLAYBACK_ENDED` / `audio_done`), the client enforces a `300ms` post-playback echo guard, notifies `/ws` (`playback_state: false`), resets Silero VAD state cleanly, and automatically returns to `LISTENING` for the next spoken question.
-  - **Audio capture (`frontend/public/audio/pcm-worklet.js`, `frontend/src/audio/pcm.js`)**: Streams `16kHz` mono `Int16` PCM in `512`-sample (`32ms`) frames via `AudioWorkletNode` (with `ScriptProcessorNode` fallback), `autoGainControl: false`, `echoCancellation: true`, and `noiseSuppression: true`.
+## Speech & Full-Duplex Turn-Taking Architecture
+- **Streaming Neural VAD (`StreamingSileroVAD`, `AudioWorklet` Capture & Playback)**:
+  - **Full-duplex barge-in enabled in `automatic`/`patient` modes (November 2026)**: Echo-cancelled mic streaming (`16 kHz` `512`-sample `Int16` frames, `echoCancellation: true`, `noiseSuppression: true`, `autoGainControl: false`) stays active during `SPEAKING` and `SPEAKING_TAIL` (`canAcceptSpeechTrigger` with `allowBargeIn: true`), while explicit Stop (`{"type": "interrupt"}`) and `manual` half-duplex opt-out remain available.
   - **Turn state machine (`frontend/src/audio/turnState.js`, `InteractiveAI.jsx`, `server.py`, `AcousticDock.jsx`, `DeepDiveView.jsx`)**:
     - Monotonic `turn_id` fencing and `acceptingAudio` tracking prevent stale/post-Stop chunks or late events from clobbering `RECORDING` or `LISTENING`.
-    - `AcousticDock.jsx` renders **"Done / Send now"** (`commit_turn`) during active automatic recording.
-    - `DeepDiveView.jsx` mirrors half-duplex `/ws` streaming PCM + post-playback auto-listening cleanly.
+    - `AcousticDock.jsx` renders **"Done / Send now"** (`commit_turn`) during active recording.
+    - `DeepDiveView.jsx` shields Deep Dive chapter `<audio>` narration via `externalPlaying` while sharing unified `/ws` streaming.
 
 ## Resilient Trivia WebSocket Session & Auto-Reconnection
 - **`TriviaBank.take` Signature Compatibility**:
@@ -279,3 +287,79 @@ AstroSage is an offline-capable, standalone planetarium and astronomy experience
 - **Verified Post-Fix Checks**:
   - **Backend & Frontend Suites**: `122` Python tests (`OK`, including `tests/test_windows_packaging.py`) + `18` JS tests (`0` failures) + Vite build (`977ms`).
   - **Windows Artifact Verification**: Built `AstroSage-win32-x64` (`app.asar` `687K`) and `AstroSage-1.0.0-Windows-x64.zip` (`5.6G`, `10,800` zip entries verified: `python.exe`, `ollama.exe`, `ggml-base.dll`, `whisper/model.bin`, `espeak-ng.dll`, zero `.so`/`.dylib`/`.win-cache` leaks). Note: native execution of `.exe` on live Windows 10/11 remains unverified from the macOS host.
+
+## Deep Dive Interactive Lab Icon Import Fix (November 2026)
+- **Root Cause (`frontend/src/deepdive/TopicInteractiveLab.jsx`)**:
+  - Cleanup in `af57c26` removed `Clock`, `Compass`, and `Activity` from the `lucide-react` named import list while JSX in `cosmos-origin` (`<Clock size={13} />`), `other-life` (`<Activity size={13} />`), and `buff-astronomers` (`<Compass size={13} />`) still rendered them, causing a runtime `ReferenceError` caught by `ErrorBoundary` (`"Cosmic Sensor Interruption"`).
+- **Fix & Permanent Guard (`frontend/src/deepdive/TopicInteractiveLab.jsx`, `frontend/tests/deepDiveLabs.test.mjs`)**:
+  - Restored `Clock`, `Compass`, and `Activity` in `TopicInteractiveLab.jsx` imports.
+  - Added `frontend/tests/deepDiveLabs.test.mjs` using `esbuild` + `react-dom/server` (`renderToStaticMarkup`) across all 6 `DEEP_DIVE_TOPICS` plus a static check ensuring every `src/**/*.jsx` file declares every capitalized JSX tag it renders.
+- **Verified Checks**:
+  - **Frontend Suite & Build**: `20` passing JS tests (`0` failures) + Vite production build (`dist/`).
+  - **Backend Suite**: `122` passing Python tests (`OK` in `207.754s`).
+  - **Live Browser & Installed Mac App**: Verified all 6 Deep Dive Interactive Labs interactively in headless Chromium (`0` ErrorBoundary screens, `0` console/page errors) and synced `/Users/ritvik/Applications/AstroSage.app` (`diff -rq` clean vs `frontend/dist`, codesigned, bundled runtime `/healthz` + SPA served cleanly). Note: Windows `AstroSage-1.0.0-Windows-x64.zip` and GitHub Release `v1.0.0` were built prior to this frontend fix (`55ce4ed`).
+
+## Interactive Trivia Viewport Shell, Scaling & Pinned Bottom Actions (November 2026)
+- **Root Cause (`frontend/src/trivia/TriviaView.jsx`, `frontend/src/trivia/trivia.css`, `frontend/src/index.css`)**:
+  - `TriviaView` previously returned a top-level React fragment directly inside `#root` without `.app-shell`, while `html, body` had `height: 100vh; overflow: hidden;`, `#root` lacked bounded height, and `.trivia-play` lacked flex-constrained scrolling containers. Tall visual questions and feedback banners pushed `.trivia-actions` (`Next question`, `Pause game`, `Voice answers`, `Change domain & level`) and `"Launch Expedition"` below the clipped viewport with no user scroll path.
+- **Fix**:
+  - Wrapped `TriviaView.jsx` in `<div className="app-shell trivia-shell">` and split `.trivia-play` into `.is-stage-scroll` (Name Entry, Domain & Difficulty Setup, Paused/Empty/Disconnected, Completion & Leaderboard) and `.is-question-active` (fixed `.trivia-hud-bar` + internal `.trivia-question-scroll` + pinned `.trivia-bottom-dock`).
+  - Added `#root { height: 100%; overflow: hidden; }` and `@media (max-height: 740px)` compact masthead/footer rules in `index.css`.
+  - Updated `trivia.css` with `.trivia-shell`, 2-column `.question-stage-grid.has-visual` above `760px`, 2x2 `.trivia-options` preserved down to `680px`, clamp fluid typography/visuals, 2-line overflow-safe `.trivia-visual-caption`, compact `@media (max-height: 780px)` spacing, and 3-column mobile control row + full-width primary CTA under `720px`.
+  - Updated `frontend/tests/triviaLayout.test.mjs` asserting `.app-shell.trivia-shell`, `#root`, `.trivia-question-scroll`, `.trivia-bottom-dock`, and `.completion-actions`.
+- **Verified Checks**:
+  - **Frontend Suite & Build**: `22/22` JS tests pass (`node --test tests/*.mjs`) and Vite production build succeeds (`dist/assets/index-D5XPJvlI.css`, `dist/assets/index-BYXTh0kl.js`).
+  - **Live Browser Verification**: Tested across `1440x960`, `1280x800`, `850x650`, and `390x844`: setup stage scrolls `"Launch Expedition"` into view cleanly, `.trivia-bottom-dock` stays pinned inside `window.innerHeight` (`646 <= 650` at `850x650`, `840 <= 844` at `390x844`) with zero scroll drift when `.trivia-question-scroll` scrolls internally, caption clamps cleanly to 2 lines without bleeding, and `0` console/network errors.
+  - **Installed Mac App (`/Users/ritvik/Applications/AstroSage.app`)**: Re-staged and packaged `darwin-arm64`, synced cleanly (`diff -rq` empty vs `frontend/dist`), removed staging copy so Spotlight lists only `/Users/ritvik/Applications/AstroSage.app` and untouched `/Applications/AstroSage 2.app`, verified `codesign --verify --deep --strict` on both apps, and smoke-tested bundled Python `/healthz` + `index-D5XPJvlI.css` / `index-BYXTh0kl.js` with `PYTHONDONTWRITEBYTECODE=1`. Note: local working tree changes (`TopicInteractiveLab.jsx`, Trivia responsive layout) are not yet pushed to `origin/main` or rebuilt into the Windows zip.
+
+## Human Planetarium Docent, Interactive Visual Pointing & Emotion/Voice Engine (November 2026)
+- **Open-Source Emotion & Expressive Voice Engine (`backend/services/emotion_engine.py`, `backend/tts.py`, `backend/speech_pipeline.py`)**:
+  - Uses bundled open-source **Kokoro-82M** (`hexgrad/Kokoro-82M` Apache-2.0 via `kokoro-onnx` + 54-speaker `voices-v1.0.bin`) with real-time **float32 multi-speaker style-vector blending** (`blend_kokoro_voice`), emotion-driven speaking pace (`0.94x`–`1.05x`), and exclamation/pause prosody preservation across 5 docent emotion states: `warm_guide` (`Warm Docent`), `wonder` (`Filled with Wonder`), `excited` (`Excited Discovery`), `curious` (`Curious Guide`), and `dramatic` (`Deeply Dramatic`). Optionally supports Apple Silicon `Qwen3-TTS` via `ASTROSAGE_TTS_BACKEND=qwen3`.
+  - Upgraded `stream_answer` with chunk-safe `[emotion:...]` / `[point:...]` inline directive extraction (`extract_inline_directives`) preserving whitespace between streaming tokens. Preserves legacy 1-arg `generate_audio(text)` and 4-arg `stream_answer(...)` test/mock contracts via `supports_emotion` and `_invoke_stream_answer`.
+- **Spatial Image Annotation & Pointing Engine (`backend/visuals/annotations.py`, `backend/visuals/library.py`)**:
+  - Annotated 13 curated NASA/ESA/JWST/EHT/SDO catalog images (`cosmic_cliffs`, `jupiter`, `saturn`, `sun`, `mars`, `earth`, `moon`, `black_hole`, `supermassive_black_hole`, `pillars_of_creation`, `dark_matter`, `gravitational_lensing`, `solar_eclipse`) with percentage `(x, y)` coordinates, zoom scales, radii, keywords, and docent details verified against actual local assets (e.g., Jupiter Great Red Spot at `(67, 66)`, Moon Shadow Transit at `(37, 67)`, Saturn Cassini Division at `(34, 50)`, M87 plasma jet at `(76, 53)`), plus dynamic fallback regions for NASA Open Image results.
+  - Added fast local single-target catalog lookup (`skip_network=True`) supporting sub-features (e.g., `"Show me Jupiter and point out the Great Red Spot"`) and `resolve_visual_callout(...)` matching text cues, `region_id`, and clicked `[x, y]` coordinates.
+- **Charismatic Docent Persona & WebSocket Pointing (`backend/llm.py`, `backend/server.py`)**:
+  - Updated `AstroSageLLM` (`SYSTEM_PROMPT`, `set_visual_context`, `format_visual_context`) to converse warmly and concisely (2 punchy spoken sentences with explicit image location cues and intriguing curiosity questions, `temperature: 0.45`, `num_predict: 180`), and expanded deictic visual allowlist patterns while preserving off-topic guardrails.
+  - Extended `/ws` with `media_hud`, `visual_callout`, `docent_emotion`, and incoming `visual_inspect` / `region_id` / `click_xy`.
+- **Interactive Observatory UI (`frontend/src/components/ObservatoryViewport.jsx`, `ConversationBox.jsx`, `InteractiveAI.jsx`, `frontend/src/audio/useS2SVoiceSession.js`, `frontend/src/index.css`)**:
+  - Added clickable `.hotspot-pin` buttons, clamped focal pan/zoom (`scale(zoom) translate(tx%, ty%)`), inverse-scaled crisp `.observatory-reticle`, floating `.callout-hud-card`, `[Reset view]`, single-row scrollable `.region-chip-bar`, click-anywhere coordinate asking, live `.docent-emotion-pill` badge, and `.conversation-point-strip` chips.
+- **Verified Checks**:
+  - **Backend**: All `131` tests pass (`unittest discover`, `OK` in `200.27s`); post-polish targeted suite (`test_docent_emotion_and_pointing.py`, `test_interactive_perf_and_reliability.py`, `test_domain_and_visual_fixes.py`, `test_professional_tts.py`, `test_speech_pipeline.py`) passed `31/31`.
+  - **Frontend**: `24/24` JS tests pass (`node --test tests/*.mjs`, including `docentPointing.test.mjs`), Vite production build succeeds (`index-CQF04bPw.css`, `index-B0pMTCyu.js`).
+  - **Live Browser & Installed Mac App**: Verified live Cosmic Cliffs pins, Jupiter Great Red Spot & Moon Shadow Transit reticle/pan-zoom, `Curious Guide` emotion badge, `[Reset view]`, and `1440x960` / `1280x800` / `390x844` responsiveness (`0` console/network errors). Synced `/Users/ritvik/Applications/AstroSage.app`, removed staging release app, verified `diff -rq` clean vs `frontend/dist`, verified `codesign --verify --deep --strict` on both `/Users/ritvik/Applications/AstroSage.app` and untouched `/Applications/AstroSage 2.app`, and smoke-tested `/healthz` + SPA bundle. Note: local changes are not yet pushed to `origin/main` or rebuilt into `AstroSage-1.0.0-Windows-x64.zip`.
+
+## 7-Emotion Voice Acting Engine, Qwen3-TTS Auto Tone Mapper & Live Audition Bar (November 2026)
+- **Qwen3-TTS Primary Voice Engine & Kokoro Expressive Fallback (`backend/tts.py`)**:
+  - `ProfessionalTTS` now defaults to `active_engine="qwen3"`, pre-warming `mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-4bit` (`0.34x–0.36x` RTF warm, direct snapshot path bypassing `HF_HOME` overrides in `AstroSage.app`) with a `32 MB` WAV cache and per-emotion character speakers (`Vivian`, `Serena`, `Ryan`). Falls back seamlessly to Kokoro Expressive (`af_bella` blends + spectral DSP) on error or when `Mock` is injected into `tts.model`.
+  - Frontend `useS2SVoiceSession.js` defaults `ttsEngine` to `'qwen3'` (`Qwen3 Neural` toggle).
+- **Topic & Response-Type Auto Tone Mapper (`backend/services/emotion_engine.py`, `backend/speech_pipeline.py`, `backend/server.py`)**:
+  - Added deep `map_response_tone(user_text, assistant_text, visual=None, callout=None, explicit_emotion=None)` scoring both cosmic topic domain (`cataclysm_gravity`, `cosmic_twilight`, `stellar_birth_and_joy`, `planetary_action`, `deep_cosmos_scale`, `cosmic_mystery`) and discourse response type (`exclamation_reveal`, `poignant_reflection`, `suspense_warning`, `spatial_pointing`, `puzzle_invitation`, `greeting_welcome`, `guided_explanation`) to select emotion profile, Qwen3 speaker, and nuanced `instruct` prompt.
+  - Enabled sentence-by-sentence `auto_tone` mapping inside `stream_answer` when `emotion_override` is `'auto'`, dynamically updating both Qwen3 synthesis instructions and UI mood badges mid-reply.
+- **Verified Checks**:
+  - **Backend Test Suite**: `53/53` OK (`3.842s`) across `test_tts`, `test_professional_tts`, `test_speech_pipeline`, `test_interactive_perf_and_reliability`, `test_docent_emotion_and_pointing`, `test_domain_and_visual_fixes`, `test_deepdive_voice`, and `test_streaming_bargein`.
+  - **Frontend Suite & Build**: `node --test tests/*.mjs && npm run build` -> `24/24` OK (`229ms`), Vite built `index-O4Q03d6U.css` + `index-pLTyDSj0.js` (`987ms`).
+  - **Live Qwen3-TTS Auto-Tone Synthesis (`HF_HUB_OFFLINE=1`)**: Verified offline synthesis across `dramatic` (`Ryan`, `cataclysm_gravity`/`suspense_warning`), `sad` (`Serena`, `cosmic_twilight`/`poignant_reflection`), `excited` (`Vivian`, `planetary_action`/`exclamation_reveal`, `1.82s`), `wonder` (`Serena`, `deep_cosmos_scale`), and `curious` (`Vivian`, `puzzle_invitation`, `1.95s`).
+  - **Mac App Bundle**: Synced `frontend/dist/` and updated backend modules into `/Users/ritvik/Applications/AstroSage.app`, verified codesign, and left `/Applications/AstroSage 2.app` untouched.
+
+## Voice-Designed Planetarium Docent Anchors + Qwen3-TTS 0.6B-Base Cloning (November 2026)
+- **Offline Baker Tool (`backend/tools/bake_docent_voice.py`, `backend/voices/docent/manifest.json`)**:
+  - Uses `mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit` (`Apache-2.0`) once offline to generate one cohesive, conversational American female planetarium astronomer persona (`DOCENT_PERSONA`) across all 7 emotional anchor WAVs (`docent_warm_guide.wav`, `docent_happy.wav`, `docent_excited.wav`, `docent_sad.wav`, `docent_wonder.wav`, `docent_curious.wav`, `docent_dramatic.wav`; `5.50s`–`11.49s` at `24 kHz`, total ~2.5 MB).
+- **Runtime Voice Cloning & Seamless Fallback (`backend/services/emotion_engine.py`, `backend/tts.py`)**:
+  - Added `resolve_docent_anchor(emotion_id=None, voices_dir=None)` reading `manifest.json` and returning the verified WAV path + transcript for the emotion chosen by `map_response_tone`.
+  - Updated `_resolve_default_qwen3_model_id` and `Qwen3TTS` (`docent_voices_dir`) to automatically prefer local `mlx-community/Qwen3-TTS-12Hz-0.6B-Base-4bit` (`tts_model_type == "base"`) when `backend/voices/docent/manifest.json` exists, running ICL voice cloning via `model.generate(..., ref_audio=..., ref_text=...)` (`0.51x–0.56x` RTF live on M4), while preserving `0.6B-CustomVoice-4bit`, `Kokoro Expressive`, and mock unit test contracts.
+- **Verified Checks**:
+  - **Backend Test Suite**: `55/55` OK (`3.933s`) across `test_tts`, `test_professional_tts`, `test_speech_pipeline`, `test_interactive_perf_and_reliability`, `test_docent_emotion_and_pointing` (including `test_docent_anchor_resolution_returns_valid_wav_and_transcript` and `test_qwen3_tts_clones_designed_docent_anchor_on_base_model`), `test_domain_and_visual_fixes`, `test_deepdive_voice`, and `test_streaming_bargein`.
+  - **Frontend Suite & Build**: `24/24` OK (`node --test tests/*.mjs`, `364.61ms`) and `vite build` (`1.29s`).
+  - **Live Offline Synthesis (`HF_HUB_OFFLINE=1`)**: Verified real `0.6B-Base-4bit` ICL voice cloning via `ProfessionalTTS` across auto-mapped `excited` (`5.28s` audio in `2.70s`), `sad` (`7.68s` in `4.31s`), and `dramatic` (`4.64s` in `2.53s`) prompts (`active_engine=qwen3`, `tts_model_type=base`, `init_sec=6.00`).
+  - **Installed Mac App**: Synced `backend/voices/docent/`, `services/emotion_engine.py`, `tts.py`, and `tools/bake_docent_voice.py` into `/Users/ritvik/Applications/AstroSage.app/Contents/Resources/runtime/backend/`, re-signed cleanly (`codesign --verify --verbose` -> `valid on disk`, `satisfies its Designated Requirement`), confirmed `frontend/dist` zero-diff parity, and left `/Applications/AstroSage 2.app` untouched.
+
+## Natural Speech Fixes, Trivia Audio-First Timer & One-Click Windows GitHub Installer (November 2026)
+- **TTS Number Normalization & Character Presets (`backend/tts.py`, `backend/services/voice_characters.py`, `backend/llm.py`)**:
+  - Added `normalize_numbers_for_tts()` across all active TTS engines (reading `4,800` as `"four thousand eight hundred"`, years, ordinals, and units while preserving catalog IDs such as `TRAPPIST-1e` and `Kepler-22b`), `_CHARACTER_KOKORO_PRESETS` for Windows Kokoro character synthesis, and `strip_leaked_meta_prefix()` output filtering so internal voice style headers never appear or speak aloud.
+- **UI & Trivia Fixes (`frontend/src/components/ConversationBox.jsx`, `AcousticDock.jsx`, `audio/useS2SVoiceSession.js`, `backend/trivia/session.py`, `frontend/src/trivia/useTrivia.js`)**:
+  - Removed live backend status banners (`Preparing your answer…`, `Listening to you…`) during interaction; defaulted `read_questions=True` and gated the trivia countdown timer (`phase: 'reading'`, `deadline: 0`) until question narration playback completes.
+- **One-Click GitHub Windows x64 Installer (`desktop/fetch-payload.ps1`, `desktop/installer.nsi`, `desktop/build-win-installer.py`, `README.md`)**:
+  - Deleted the legacy `v1.0.0` split-batch release (`Unpack-AstroSage-Windows.bat` + `AstroSage-1.0.0-Windows-x64.zip.part-00..03`) and local `win-release-parts/`.
+  - Built native NSIS Setup wizard (`Install-AstroSage-Windows-x64.exe`, `250,620` bytes) + `< 1.8 GB` verified GitHub Release parts (`astrosage-win64-app.zip` + `astrosage-llm-8b.part-00..02`, combined SHA-256 `4b0836f5386582ed84c5cc20bf11610daa7b26cbd6294b28cb3ee3715702764e`) + offline `AstroSage-1.0.0-Windows-x64-Setup.iso` (`5.72 GiB`). Note: Windows `.exe` runtime execution inside live Windows OS could not be run from macOS; verified PE headers (`MZ`), zip integrity (`10,818` entries, `testzip() == None`), combined chunk SHA-256, and UDF ISO mount contents.
+- **Verified Checks**: `163/163` backend tests OK (`138.147s`), `33/33` frontend tests OK (`310.117ms`).

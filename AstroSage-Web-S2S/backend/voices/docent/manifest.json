@@ -1,0 +1,56 @@
+{
+  "persona": "A warm, charismatic, natural 30-year-old female planetarium astronomer with a clear American English voice, conversational breathing, and smooth medium-warm timbre, talking right beside a visitor under a starry dome.",
+  "designer_model": "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit",
+  "target_clone_model": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-4bit",
+  "anchors": {
+    "warm_guide": {
+      "file": "docent_warm_guide.wav",
+      "text": "Hey there, pull up a seat under the dome with me tonight. Let's see what catches your eye in the sky!",
+      "instruct": "A warm, charismatic, natural 30-year-old female planetarium astronomer with a clear American English voice, conversational breathing, and smooth medium-warm timbre, talking right beside a visitor under a starry dome. Warm, genuine, smiling conversational tone with steady, relaxed human pacing.",
+      "sample_rate": 24000,
+      "duration_sec": 5.5
+    },
+    "happy": {
+      "file": "docent_happy.wav",
+      "text": "Oh, look how brightly those newborn stars are shining together! Seriously, isn't that wonderful to see?",
+      "instruct": "A warm, charismatic, natural 30-year-old female planetarium astronomer with a clear American English voice, conversational breathing, and smooth medium-warm timbre, talking right beside a visitor under a starry dome. Bright, joyful, genuinely smiling delight with buoyant, cheerful warmth.",
+      "sample_rate": 24000,
+      "duration_sec": 8.67
+    },
+    "excited": {
+      "file": "docent_excited.wav",
+      "text": "Whoa, wait till you see this swirling storm! It is spinning faster than anything on Earth right now!",
+      "instruct": "A warm, charismatic, natural 30-year-old female planetarium astronomer with a clear American English voice, conversational breathing, and smooth medium-warm timbre, talking right beside a visitor under a starry dome. High-energy thrilled excitement, brisk lively cadence, and amazed human enthusiasm!",
+      "sample_rate": 24000,
+      "duration_sec": 6.78
+    },
+    "sad": {
+      "file": "docent_sad.wav",
+      "text": "Someday, billions of years from now, even this warm star will fade quietly into the cold dark.",
+      "instruct": "A warm, charismatic, natural 30-year-old female planetarium astronomer with a clear American English voice, conversational breathing, and smooth medium-warm timbre, talking right beside a visitor under a starry dome. Soft, tender, sorrowful, slow and deeply empathetic poignant human voice.",
+      "sample_rate": 24000,
+      "duration_sec": 11.49
+    },
+    "wonder": {
+      "file": "docent_wonder.wav",
+      "text": "Every single tiny speck of light here is an entire galaxy holding hundreds of billions of suns.",
+      "instruct": "A warm, charismatic, natural 30-year-old female planetarium astronomer with a clear American English voice, conversational breathing, and smooth medium-warm timbre, talking right beside a visitor under a starry dome. Hushed, breathless, intimate awestruck whisper filled with quiet cosmic wonder.",
+      "sample_rate": 24000,
+      "duration_sec": 7.58
+    },
+    "curious": {
+      "file": "docent_curious.wav",
+      "text": "Hmm, see that dark gap right in the middle of the rings? Any guess what carved it out?",
+      "instruct": "A warm, charismatic, natural 30-year-old female planetarium astronomer with a clear American English voice, conversational breathing, and smooth medium-warm timbre, talking right beside a visitor under a starry dome. Intrigued, playful, leaning-in curious tone as if sharing a fascinating secret.",
+      "sample_rate": 24000,
+      "duration_sec": 6.44
+    },
+    "dramatic": {
+      "file": "docent_dramatic.wav",
+      "text": "Cross past that dark horizon and not even a single beam of light can ever escape.",
+      "instruct": "A warm, charismatic, natural 30-year-old female planetarium astronomer with a clear American English voice, conversational breathing, and smooth medium-warm timbre, talking right beside a visitor under a starry dome. Grounded, suspenseful, dramatic storytelling tone with deliberate weight and intensity.",
+      "sample_rate": 24000,
+      "duration_sec": 6.4
+    }
+  }
+}

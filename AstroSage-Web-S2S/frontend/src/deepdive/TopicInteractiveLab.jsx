@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Zap, Shield, Sparkles, Radio, Gauge, ArrowRight,
+  Zap, Clock, Compass, Activity, Shield, Sparkles, Radio, Gauge, ArrowRight,
 } from 'lucide-react';
 import { computeBlackHoleMarkerPercent } from './deepDiveHelpers';
 

@@ -60,6 +60,6 @@ class TriviaOptimizationBenchmarkTests(unittest.IsolatedAsyncioTestCase):
         await self.s.next()
         elapsed_ms = (time.perf_counter() - start) * 1000
         print(f"\n[Benchmark] session.next() elapsed: {elapsed_ms:.2f}ms")
-        self.assertEqual(self.s.phase, 'answering')
+        self.assertEqual(self.s.phase, 'reading')
         self.assertLess(elapsed_ms, 150.0, f"next() stalled for {elapsed_ms:.2f}ms (>150ms) - causes 1-2s blank freeze!")
         await self.s.cancel_tasks()

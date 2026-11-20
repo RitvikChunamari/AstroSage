@@ -40,7 +40,9 @@ kokoro-v1.0.onnx
 voices-v1.0.bin
 *.npz
 *.dmg
+*.iso
 *.zip
+*.part-*
 *.tar.gz
 *.exe
 **/desktop/runtime/

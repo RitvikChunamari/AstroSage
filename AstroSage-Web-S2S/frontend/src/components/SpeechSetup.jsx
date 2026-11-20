@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { bindDialogLightDismiss } from './dialogLightDismiss';
 
 export default function SpeechSetup({ onClose }) {
   const dialog = useRef(null);
@@ -23,9 +24,15 @@ export default function SpeechSetup({ onClose }) {
   };
   useEffect(() => {
     const previous = document.activeElement;
-    dialog.current.showModal();
-    return () => { stopTracks(); previous?.focus(); };
-  }, []);
+    const dlg = dialog.current;
+    dlg.showModal();
+    const unbind = bindDialogLightDismiss(dlg, onClose);
+    return () => {
+      unbind();
+      stopTracks();
+      previous?.focus();
+    };
+  }, [onClose]);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
   const stop = () => {
     stopTracks();
@@ -74,8 +81,8 @@ export default function SpeechSetup({ onClose }) {
     } catch (error) { setNotice(error.message); }
     finally { setBusy(false); }
   };
-  return <dialog ref={dialog} className="speech-dialog" onCancel={onClose} onClose={onClose}>
-    <div className="dialog-heading"><h2>Personal speech samples</h2><button type="button" className="text-button" onClick={onClose}>Close</button></div>
+  return <dialog ref={dialog} closedby="any" aria-labelledby="speech-setup-title" className="speech-dialog" onCancel={onClose} onClose={onClose}>
+    <div className="dialog-heading"><h2 id="speech-setup-title">Personal speech samples</h2><button type="button" className="text-button" onClick={onClose}>Close</button></div>
     <p>Help prepare recognition for one speaker. Record in short, comfortable sessions. An assistant may type the speaker’s intended words; check them together.</p>
     <p>These samples stay on this Mac. Ordinary conversations are never added. This prepares a dataset; it does not train or validate a model.</p>
     <label><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} disabled={recording || busy} /> The speaker agrees to recording and local use for speech personalization and evaluation.</label>

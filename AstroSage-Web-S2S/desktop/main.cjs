@@ -120,6 +120,7 @@ async function start() {
       PYTHONPATH: backend, PYTHONDONTWRITEBYTECODE: '1', PYTHONUNBUFFERED: '1',
       PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8',
       ASTROSAGE_OLLAMA_URL: ollamaURL, ASTROSAGE_WHISPER_MODEL: path.join(runtime, 'whisper'),
+      ASTROSAGE_PARAKEET_MODEL: path.join(runtime, 'parakeet_dysarthria'),
       ASTROSAGE_FRONTEND_DIR: path.join(runtime, 'frontend'), ASTROSAGE_DATA_DIR: cache,
       HF_HOME: path.join(cache, 'huggingface'), HF_HUB_OFFLINE: '1', TOKENIZERS_PARALLELISM: 'false',
     };

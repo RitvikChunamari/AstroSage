@@ -216,9 +216,17 @@ export default function TriviaView({ onNavigate, explorerName = '', onUpdateExpl
 
   const waiting = ['connecting', 'loading'].includes(phase);
   const isUrgent = phase === 'answering' && game.remaining <= 3;
+  const hasVisual = Boolean(q && (q.visual?.image_url || q.visual_url));
+  const isQuestionScreen =
+    hasEnteredName &&
+    !(waiting && !q) &&
+    phase !== 'modeSelect' &&
+    !['paused', 'empty', 'disconnected'].includes(phase) &&
+    !game.roundComplete &&
+    Boolean(q);
 
   const status = {
-    reading: 'Reviewing question. 10 seconds start now.',
+    reading: 'Reading question aloud… timer starts once finished.',
     answering: game.mic ? 'Say an option (1–4) or tap your answer.' : 'Tap an answer or press keys [1]–[4].',
     recognizing: 'Checking your voice answer…',
     feedback: game.roundComplete ? 'Round complete!' : `Next question in ${advance} seconds`,
@@ -226,7 +234,7 @@ export default function TriviaView({ onNavigate, explorerName = '', onUpdateExpl
     audioError: 'Narration is unavailable.',
   }[phase];
 
-  return <>
+  return <div className="app-shell trivia-shell">
     <nav className="mode-nav" aria-label="Experience">
       <button onClick={() => onNavigate('home')}>All experiences</button>
       <div className="nav-center-callsign">
@@ -241,7 +249,7 @@ export default function TriviaView({ onNavigate, explorerName = '', onUpdateExpl
     </nav>
 
     <section className="trivia-layout centered-trivia-layout" aria-label="Astronomy trivia">
-      <div className="trivia-play">
+      <div className={`trivia-play ${isQuestionScreen ? 'is-question-active' : 'is-stage-scroll'}`}>
         {(!hasEnteredName) ? (
           /* ===================================================================
              SCREEN 1: User Name / Callsign Entry Screen (Rock solid, no flicker)
@@ -771,158 +779,170 @@ export default function TriviaView({ onNavigate, explorerName = '', onUpdateExpl
             </div>
           </div>
 
-          <div className="active-question-container" key={q.id}>
-            {(q.visual?.image_url || q.visual_url) && (
-              <div className="trivia-question-visual" aria-hidden="true">
-                <img
-                  src={q.visual?.image_url || q.visual_url}
-                  alt={q.visual?.title || 'Celestial observation'}
-                  className="trivia-visual-preview"
-                  loading="eager"
-                />
-                {q.visual?.caption && (
-                  <span className="trivia-visual-caption">{q.visual.caption}</span>
+          <div className="trivia-question-scroll">
+            <div className={`active-question-container ${hasVisual ? 'has-visual' : ''}`} key={q.id}>
+              <div className={`question-stage-grid ${hasVisual ? 'has-visual' : ''}`}>
+                {hasVisual && (
+                  <div className="trivia-question-visual" aria-hidden="true">
+                    <img
+                      src={q.visual?.image_url || q.visual_url}
+                      alt={q.visual?.title || 'Celestial observation'}
+                      className="trivia-visual-preview"
+                      loading="eager"
+                    />
+                    {q.visual?.caption && (
+                      <span className="trivia-visual-caption" title={q.visual.caption}>{q.visual.caption}</span>
+                    )}
+                  </div>
                 )}
+
+                <div className="question-prompt-block">
+                  <h2 className="trivia-question question-enter-anim" ref={heading} tabIndex={-1}>{q.question}</h2>
+
+                  <div className="trivia-timing">
+                    <p role="status">
+                      {phase === 'reading' && (
+                        <span className="sound-wave" aria-hidden="true">
+                          <span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" />
+                        </span>
+                      )}
+                      {phase === 'answering' && game.mic && (
+                        <span className="sound-wave sound-listening" aria-hidden="true">
+                          <span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" />
+                        </span>
+                      )}
+                      {status}
+                    </p>
+                    {!result && (
+                      <span className={`trivia-seconds ${isUrgent ? 'urgent' : ''}`} aria-label={`${game.remaining} seconds remaining`}>
+                        {game.remaining}<small>sec</small>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="trivia-time-track" aria-hidden="true">
+                    <span
+                      className={isUrgent ? 'urgent' : ''}
+                      style={{ width: `${result ? 0 : (game.remaining / 10) * 100}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="trivia-options" role="group" aria-label="Answer choices">
+                {q.options.map((option, index) => {
+                  const isSelected = result && result.selected === index;
+                  const isCorrect = result?.correct_index === index;
+                  const isWrong = isSelected && !isCorrect;
+                  return (
+                    <button
+                      key={index}
+                      className={`trivia-option option-stagger-${index} ${isCorrect ? 'correct correct-bounce' : ''} ${isWrong ? 'incorrect shake-wrong' : ''}`}
+                      disabled={phase !== 'answering'}
+                      onClick={() => actions.current.answer(index)}
+                      aria-keyshortcuts={`${index + 1}`}
+                      aria-label={`Option ${index + 1}: ${option}${isCorrect ? ', correct answer' : ''}${isWrong ? ', your answer' : ''}`}
+                    >
+                      <span className="option-number">{index + 1}</span>
+                      <span className="option-text">{option}</span>
+                      {isCorrect ? (
+                        <Check size={24} className="check-icon-bounce" aria-hidden="true" />
+                      ) : isWrong ? (
+                        <X size={24} className="cross-icon-shake" aria-hidden="true" />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {result && (
+                <section className="trivia-explanation explanation-reveal-anim" aria-live="polite">
+                  <div className="explanation-header">
+                    <h3 className={result.correct ? 'result-title-correct' : 'result-title-wrong'}>
+                      {result.correct ? '✨ Correct!' : result.selected === null ? '⏰ Time’s up.' : 'Not quite.'}
+                    </h3>
+                    {result.correct && (
+                      <span className="round-points-pill points-bounce">
+                        +{result.question_points || result.round_points} pts
+                        {result.streak_multiplier > 1 && (
+                          <small className="flame-mult-tag">
+                            🔥 {result.streak_multiplier}× streak!
+                          </small>
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  {!result.correct && (
+                    <p className="result-answer-callout">
+                      The correct answer is Option {result.correct_index + 1}: <strong>{q.options[result.correct_index]}</strong>
+                    </p>
+                  )}
+                  {result.correct && result.speed_bonus > 0 && (
+                    <div className="trivia-source">
+                      <span className="speed-bonus-tag speed-zap-anim">
+                        ⚡ +{result.speed_bonus} speed bonus!
+                      </span>
+                    </div>
+                  )}
+                </section>
+              )}
+            </div>
+          </div>
+
+          <div className="trivia-bottom-dock">
+            {(game.heard || game.notice) && (
+              <div className="trivia-feedback-strip">
+                {game.heard && <p className="trivia-heard">Heard: “{game.heard}”</p>}
+                {game.notice && <p className="trivia-notice" role="status">{game.notice}</p>}
               </div>
             )}
 
-            <h2 className="trivia-question question-enter-anim" ref={heading} tabIndex={-1}>{q.question}</h2>
-
-            <div className="trivia-timing">
-              <p role="status">
-                {phase === 'reading' && (
-                  <span className="sound-wave" aria-hidden="true">
-                    <span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" />
-                  </span>
+            {['audioBlocked', 'audioError'].includes(phase) && (
+              <div className="trivia-actions trivia-audio-actions">
+                {!(phase === 'audioError' && result) && (
+                  <button
+                    className="primary-action"
+                    onClick={() => phase === 'audioError' ? actions.current.send({ type: 'retry_narration', question_id: q.id }) : actions.current.play()}
+                  >
+                    <Volume2 size={17} />Play narration
+                  </button>
                 )}
-                {phase === 'answering' && game.mic && (
-                  <span className="sound-wave sound-listening" aria-hidden="true">
-                    <span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" /><span className="sound-bar" />
-                  </span>
-                )}
-                {status}
-              </p>
-              {!result && (
-                <span className={`trivia-seconds ${isUrgent ? 'urgent' : ''}`} aria-label={`${game.remaining} seconds remaining`}>
-                  {game.remaining}<small>sec</small>
-                </span>
-              )}
-            </div>
+                <button className="secondary-action" onClick={() => actions.current.silent()}>Read silently</button>
+              </div>
+            )}
 
-            <div className="trivia-time-track" aria-hidden="true">
-              <span
-                className={isUrgent ? 'urgent' : ''}
-                style={{ width: `${result ? 0 : (game.remaining / 10) * 100}%` }}
-              />
-            </div>
-
-            <div className="trivia-options" role="group" aria-label="Answer choices">
-            {q.options.map((option, index) => {
-              const isSelected = result && result.selected === index;
-              const isCorrect = result?.correct_index === index;
-              const isWrong = isSelected && !isCorrect;
-              return (
+            <div className="trivia-actions">
+              <div className="action-buttons-left">
                 <button
-                  key={index}
-                  className={`trivia-option option-stagger-${index} ${isCorrect ? 'correct correct-bounce' : ''} ${isWrong ? 'incorrect shake-wrong' : ''}`}
-                  disabled={phase !== 'answering'}
-                  onClick={() => actions.current.answer(index)}
-                  aria-keyshortcuts={`${index + 1}`}
-                  aria-label={`Option ${index + 1}: ${option}${isCorrect ? ', correct answer' : ''}${isWrong ? ', your answer' : ''}`}
+                  className={`secondary-action mic-toggle-btn ${game.mic ? 'mic-active' : ''}`}
+                  aria-pressed={game.mic}
+                  onClick={() => actions.current.toggleMic?.()}
+                  disabled={phase === 'disconnected'}
                 >
-                  <span className="option-number">{index + 1}</span>
-                  <span className="option-text">{option}</span>
-                  {isCorrect ? (
-                    <Check size={24} className="check-icon-bounce" aria-hidden="true" />
-                  ) : isWrong ? (
-                    <X size={24} className="cross-icon-shake" aria-hidden="true" />
-                  ) : null}
+                  {game.mic ? <Mic size={17} /> : <MicOff size={17} />}
+                  {game.mic ? 'Voice answers on' : 'Enable voice answers'}
                 </button>
-              );
-            })}
-          </div>
-
-          {result && (
-            <section className="trivia-explanation explanation-reveal-anim" aria-live="polite">
-              <div className="explanation-header">
-                <h3 className={result.correct ? 'result-title-correct' : 'result-title-wrong'}>
-                  {result.correct ? '✨ Correct!' : result.selected === null ? '⏰ Time’s up.' : 'Not quite.'}
-                </h3>
-                {result.correct && (
-                  <span className="round-points-pill points-bounce">
-                    +{result.question_points || result.round_points} pts
-                    {result.streak_multiplier > 1 && (
-                      <small className="flame-mult-tag">
-                        🔥 {result.streak_multiplier}× streak!
-                      </small>
-                    )}
-                  </span>
+                <button className="secondary-action" onClick={() => actions.current.changeMode?.()}>
+                  <Compass size={16} />Change domain & level
+                </button>
+                <button className="secondary-action" onClick={() => actions.current.pause()}>
+                  <Pause size={16} />Pause game
+                </button>
+              </div>
+              <div className="action-buttons-right">
+                {phase === 'feedback' && (
+                  <button className="primary-action" onClick={() => actions.current.next()}>
+                    Next question <ArrowRight size={18} />
+                  </button>
                 )}
               </div>
-              {!result.correct && (
-                <p className="result-answer-callout">
-                  The correct answer is Option {result.correct_index + 1}: <strong>{q.options[result.correct_index]}</strong>
-                </p>
-              )}
-              {result.correct && result.speed_bonus > 0 && (
-                <div className="trivia-source">
-                  <span className="speed-bonus-tag speed-zap-anim">
-                    ⚡ +{result.speed_bonus} speed bonus!
-                  </span>
-                </div>
-              )}
-            </section>
-          )}
+            </div>
+            <p className="trivia-mic-hint">
+              Say “option one”, “option two”, “option three”, or “option four”. Microphone listens only during answer time.
+            </p>
           </div>
-
-          {game.heard && <p className="trivia-heard">Heard: “{game.heard}”</p>}
-          {game.notice && <p className="trivia-notice" role="status">{game.notice}</p>}
-
-          {['audioBlocked', 'audioError'].includes(phase) && (
-            <div className="trivia-actions">
-              {!(phase === 'audioError' && result) && (
-                <button
-                  className="primary-action"
-                  onClick={() => phase === 'audioError' ? actions.current.send({ type: 'retry_narration', question_id: q.id }) : actions.current.play()}
-                >
-                  <Volume2 size={17} />Play narration
-                </button>
-              )}
-              <button className="secondary-action" onClick={() => actions.current.silent()}>Read silently</button>
-            </div>
-          )}
-
-          <div className="trivia-actions">
-            <div className="action-buttons-left">
-              <button
-                className={`secondary-action mic-toggle-btn ${game.mic ? 'mic-active' : ''}`}
-                aria-pressed={game.mic}
-                onClick={() => actions.current.toggleMic?.()}
-                disabled={phase === 'disconnected'}
-              >
-                {game.mic ? <Mic size={17} /> : <MicOff size={17} />}
-                {game.mic ? 'Voice answers on' : 'Enable voice answers'}
-              </button>
-              <button className="secondary-action" onClick={() => actions.current.changeMode?.()}>
-                <Compass size={16} />Change domain & level
-              </button>
-              <button className="secondary-action" onClick={() => actions.current.pause()}>
-                <Pause size={16} />Pause game
-              </button>
-            </div>
-            <div className="action-buttons-right">
-              {phase === 'feedback' && (
-                <button className="primary-action" onClick={() => actions.current.next()}>
-                  Next question <ArrowRight size={18} />
-                </button>
-              )}
-            </div>
-          </div>
-          <p className="trivia-mic-hint">
-            Say “option one”, “option two”, “option three”, or “option four”. Microphone listens only during answer time.
-          </p>
         </>}
       </div>
     </section>
-  </>;
+  </div>;
 }

@@ -14,7 +14,7 @@ export class ForegroundGate {
     this.levels.push(rms);
     if (this.levels.length > 32) this.levels.shift();
     if (this.levels.length === 32) {
-      const ordered = [...this.levels].sort((a, b) => a - b);
+      const ordered = this.levels.toSorted((a, b) => a - b);
       this.noise = Math.max(0.0003, ordered[6]);
     }
     const threshold = Math.max(0.0012, this.noise * 2.0);

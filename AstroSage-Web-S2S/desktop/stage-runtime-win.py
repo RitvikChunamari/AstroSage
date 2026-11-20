@@ -427,7 +427,7 @@ def main() -> None:
     clean_dir(backend)
     for file in (ROOT / "backend").glob("*.py"):
         shutil.copy2(file, backend / file.name)
-    for name in ["services", "visuals", "models", "tools", "trivia"]:
+    for name in ["services", "visuals", "models", "tools", "trivia", "voices"]:
         shutil.copytree(
             ROOT / "backend" / name,
             backend / name,

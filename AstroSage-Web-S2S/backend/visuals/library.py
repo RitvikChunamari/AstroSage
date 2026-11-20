@@ -27,6 +27,7 @@ from .relevance import (
     clean, contains, REJECT_TERRESTRIAL, KNOWN_SUBJECT_NAMES, PERSON_SUBJECTS, STOP,
 )
 from .mission_photos import reviewed_mission_visual
+from .annotations import enrich_visual_with_regions
 from collections import OrderedDict
 from threading import Lock
 from time import monotonic
@@ -506,6 +507,15 @@ _PERSON_CATALOG_KEYS = (
 )
 
 _DIRECT_LOCAL_CATALOG_ALIASES = {
+    'sun': 'sun',
+    'jupiter': 'jupiter',
+    'great red spot': 'jupiter',
+    'saturn': 'saturn',
+    'mars': 'mars',
+    'earth': 'earth',
+    'moon': 'moon',
+    'andromeda': 'andromeda',
+    'milky way': 'milky way',
     'deep space': 'deep space',
     'women in space': 'women in space',
     'dark matter': 'dark matter',
@@ -883,6 +893,11 @@ def _match_cu_boulder_visual(query_lower, concept_id=None):
     return None
 
 def resolve_space_visual(query_text, concept_id=None, allow_fallback=False, **kwargs):
+    res = _resolve_space_visual_raw(query_text, concept_id=concept_id, allow_fallback=allow_fallback, **kwargs)
+    return enrich_visual_with_regions(res)
+
+
+def _resolve_space_visual_raw(query_text, concept_id=None, allow_fallback=False, **kwargs):
     if not query_text or not str(query_text).strip():
         return None
     if not concept_id and is_small_talk(query_text):
@@ -910,9 +925,13 @@ def resolve_space_visual(query_text, concept_id=None, allow_fallback=False, **kw
                 return dict(CELESTIAL_CATALOG[person_key])
         if 'women in space' in subject_names:
             return dict(CELESTIAL_CATALOG["women in space"])
-        if len(subjects) == 1:
-            catalog_key = _DIRECT_LOCAL_CATALOG_ALIASES.get(subjects[0][0])
-            if catalog_key and catalog_key in CELESTIAL_CATALOG:
+        mapped_targets = {_DIRECT_LOCAL_CATALOG_ALIASES[n] for n in subject_names if n in _DIRECT_LOCAL_CATALOG_ALIASES}
+        if len(mapped_targets) == 1 and all(
+            (n in _DIRECT_LOCAL_CATALOG_ALIASES) or ('telescope' in n) or (n in ('hubble', 'jwst', 'chandra', 'spitzer', 'nasa'))
+            for n in subject_names
+        ):
+            catalog_key = next(iter(mapped_targets))
+            if catalog_key in CELESTIAL_CATALOG:
                 return dict(CELESTIAL_CATALOG[catalog_key])
 
     if concept_id:
@@ -958,7 +977,8 @@ def resolve_space_visual(query_text, concept_id=None, allow_fallback=False, **kw
                 if mapped in CELESTIAL_CATALOG:
                     return dict(CELESTIAL_CATALOG[mapped])
         return dict(CELESTIAL_CATALOG["deep space"])
-
+    if kwargs.get('skip_network'):
+        return dict(CELESTIAL_CATALOG["deep space"]) if allow_fallback else None
     res = fetch_nasa_open_image_sync(query_text)
     if (not res or not res.get('image_url')) and allow_fallback:
         res = dict(CELESTIAL_CATALOG["deep space"])
@@ -999,7 +1019,15 @@ def _first_catalog_match(subjects):
             return dict(CELESTIAL_CATALOG[mapped])
     return None
 
-def resolve_contextual_visual(query_text, history=None, assistant_reply='', allow_fallback=False):
+def resolve_contextual_visual(query_text, history=None, assistant_reply='', allow_fallback=False, skip_network=False):
+    res = _resolve_contextual_visual_raw(
+        query_text, history=history, assistant_reply=assistant_reply,
+        allow_fallback=allow_fallback, skip_network=skip_network,
+    )
+    return enrich_visual_with_regions(res)
+
+
+def _resolve_contextual_visual_raw(query_text, history=None, assistant_reply='', allow_fallback=False, skip_network=False):
     if not query_text or not str(query_text).strip() or is_small_talk(query_text):
         return None
     has_history = bool(
@@ -1026,7 +1054,7 @@ def resolve_contextual_visual(query_text, history=None, assistant_reply='', allo
     )
 
     if not likely_followup:
-        vis = resolve_space_visual(query_text, allow_fallback=False)
+        vis = resolve_space_visual(query_text, allow_fallback=False, skip_network=skip_network)
         if vis and vis.get("image_url"):
             return vis
 
@@ -1051,10 +1079,10 @@ def resolve_contextual_visual(query_text, history=None, assistant_reply='', allo
             if not _has_explicit_subject(prior) and not intent(prior):
                 continue
             combined = f"{prior} {query_text}".strip()
-            vis = resolve_space_visual(combined, allow_fallback=False)
+            vis = resolve_space_visual(combined, allow_fallback=False, skip_network=skip_network)
             if vis and vis.get("image_url"):
                 return vis
-            vis = resolve_space_visual(prior, allow_fallback=False)
+            vis = resolve_space_visual(prior, allow_fallback=False, skip_network=skip_network)
             if vis and vis.get("image_url"):
                 return vis
 
@@ -1063,7 +1091,7 @@ def resolve_contextual_visual(query_text, history=None, assistant_reply='', allo
             if cat_vis:
                 return cat_vis
             combined = f"{query_text} {prior[:240]}".strip()
-            vis = resolve_space_visual(combined, allow_fallback=False)
+            vis = resolve_space_visual(combined, allow_fallback=False, skip_network=skip_network)
             if vis and vis.get("image_url"):
                 return vis
 
@@ -1072,7 +1100,7 @@ def resolve_contextual_visual(query_text, history=None, assistant_reply='', allo
         cat_vis = _first_catalog_match(intent(snippet))
         if cat_vis:
             return cat_vis
-        vis = resolve_space_visual(f"{query_text} {snippet}".strip(), allow_fallback=False)
+        vis = resolve_space_visual(f"{query_text} {snippet}".strip(), allow_fallback=False, skip_network=skip_network)
         if vis and vis.get("image_url"):
             return vis
 

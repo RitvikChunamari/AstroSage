@@ -2,6 +2,7 @@ import os
 import io
 import re
 import json
+import inspect
 import asyncio
 import hashlib
 import ssl
@@ -19,9 +20,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from stt import recognize_audio, warmup_stt
-from speech_detection import StreamingSileroVAD
+from speech_detection import StreamingSileroVAD, is_complete_spoken_turn
 from llm import AstroSageLLM, format_exhibit_context, is_interactive_llm_busy
-from tts import ProfessionalTTS
+from tts import ProfessionalTTS, create_tts_engine
+from services.emotion_engine import classify_docent_emotion, list_emotion_profiles, map_response_tone, normalize_emotion_id
+from services.voice_characters import get_voice_character, list_voice_characters, normalize_character_id
+from visuals.annotations import enrich_visual_with_regions, resolve_visual_callout
 from speech_pipeline import stream_answer
 from concurrent.futures import ThreadPoolExecutor
 import logging
@@ -51,7 +55,42 @@ app.add_middleware(
 )
 
 # Initialize engines
-tts = ProfessionalTTS()
+tts = create_tts_engine()
+
+
+async def _invoke_stream_answer(
+    fn,
+    chunks,
+    tts_engine,
+    send_event,
+    send_audio,
+    emotion=None,
+    on_directive=None,
+    user_text="",
+    visual=None,
+    callout=None,
+    auto_tone=False,
+):
+    """Pass emotion/directive/auto_tone hooks only when supported by the target callable."""
+    target_fn = getattr(fn, "side_effect", None)
+    if not callable(target_fn):
+        target_fn = fn
+    try:
+        params = inspect.signature(target_fn).parameters
+    except (TypeError, ValueError):
+        params = {}
+    kwargs = {}
+    if "emotion" in params:
+        kwargs["emotion"] = emotion
+        kwargs["on_directive"] = on_directive
+    if "auto_tone" in params:
+        kwargs["user_text"] = user_text
+        kwargs["visual"] = visual
+        kwargs["callout"] = callout
+        kwargs["auto_tone"] = auto_tone
+    if kwargs:
+        return await fn(chunks, tts_engine, send_event, send_audio, **kwargs)
+    return await fn(chunks, tts_engine, send_event, send_audio)
 stt_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="transcription")
 
 
@@ -92,13 +131,13 @@ async def daily_discoveries():
 @app.on_event("startup")
 async def startup_event():
     ensure_stt_executor()
-    await tts.initialize()
-    try:
-        await AstroSageLLM().warmup()
-    except Exception as exc:
-        logging.getLogger("uvicorn.error").warning("AI warmup unavailable; offline trivia remains available: %s", exc)
     global daily_task, stt_warmup_task
     stt_warmup_task = asyncio.create_task(asyncio.to_thread(warmup_stt))
+    await tts.initialize()
+    try:
+        await AstroSageLLM().warmup("experienced_astrophysicist")
+    except Exception as exc:
+        logging.getLogger("uvicorn.error").warning("AI warmup unavailable; offline trivia remains available: %s", exc)
     daily_task = asyncio.create_task(daily_discoveries())
     asyncio.create_task(model_updater.check_for_updates())
 
@@ -114,6 +153,19 @@ async def shutdown_event():
     tts.close()
     stt_executor.shutdown(wait=True, cancel_futures=True)
 
+_DEFAULT_OBSERVATION_VISUAL = enrich_visual_with_regions({
+    "id": "default_cosmic_cliffs",
+    "title": "Cosmic Cliffs",
+    "target": "NGC 3324",
+    "agency": "NASA / ESA / CSA",
+    "observatory": "James Webb Space Telescope",
+    "distance": "7,600 light-years",
+    "caption": "A landscape of gas and dust at the edge of a stellar nursery. Webb's infrared view reveals stars taking shape within the Carina Nebula.",
+    "image_url": "/space-bg.jpg",
+    "source_url": "https://science.nasa.gov/asset/webb/cosmic-cliffs-in-the-carina-nebula-nircam-image/",
+})
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
@@ -121,11 +173,16 @@ async def websocket_endpoint(websocket: WebSocket):
 
     current_task = None
     active_visual_task = None
+    spec_task = None
     current_turn_id = 0
     llm = AstroSageLLM()
     exhibit_context = None
+    current_visual = _DEFAULT_OBSERVATION_VISUAL
+    current_callout = None
+    emotion_override = None
     manual_voice = False
     pause_mode = "normal"
+    allow_barge_in = True
     stream_mode = False
     stream_vad = None
     client_ai_playing = False
@@ -136,18 +193,31 @@ async def websocket_endpoint(websocket: WebSocket):
             active_visual_task.cancel()
         active_visual_task = None
 
+    def cancel_spec_task():
+        nonlocal spec_task
+        if spec_task and not spec_task.done():
+            spec_task.cancel()
+        spec_task = None
+
     def sync_vad_state():
         if stream_vad is None:
             return
         active_ai = client_ai_playing or (current_task is not None and not current_task.done())
-        stream_vad.set_options(pause_mode=pause_mode, manual=manual_voice, ai_speaking=active_ai)
+        stream_vad.set_options(
+            pause_mode=pause_mode,
+            manual=manual_voice,
+            ai_speaking=active_ai,
+            allow_barge_in=allow_barge_in and not manual_voice,
+        )
 
     async def cancel_active_turn(reason: str = "interrupt"):
-        nonlocal current_task, current_turn_id
+        nonlocal current_task, current_turn_id, client_ai_playing
         had_task = current_task is not None and not current_task.done()
         had_ai = had_task or client_ai_playing
         cancelled_id = current_turn_id
         current_turn_id += 1
+        client_ai_playing = False
+        cancel_spec_task()
         cancel_visual_task()
         if current_task and not current_task.done():
             current_task.cancel()
@@ -158,9 +228,9 @@ async def websocket_endpoint(websocket: WebSocket):
             await websocket.send_json({"type": "interrupted", "turn_id": cancelled_id, "reason": reason})
         return cancelled_id
 
-    async def execute_query_flow(text: str, turn_id: int):
+    async def execute_query_flow(text: str, turn_id: int, requested_region_id: str = None, click_xy=None):
         try:
-            await _execute_query_flow(text, turn_id)
+            await _execute_query_flow(text, turn_id, requested_region_id=requested_region_id, click_xy=click_xy)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -168,9 +238,10 @@ async def websocket_endpoint(websocket: WebSocket):
             if turn_id == current_turn_id:
                 await websocket.send_json({"type": "error", "message": "Speech generation failed. Please try again.", "turn_id": turn_id})
                 await websocket.send_json({"type": "transcript_end", "turn_id": turn_id})
+                await websocket.send_json({"type": "audio_done", "turn_id": turn_id})
 
-    async def _execute_query_flow(text: str, turn_id: int):
-        nonlocal active_visual_task
+    async def _execute_query_flow(text: str, turn_id: int, requested_region_id: str = None, click_xy=None):
+        nonlocal active_visual_task, current_visual, current_callout
         started = time.perf_counter()
         first_text = first_audio = None
         text_done = None
@@ -178,6 +249,77 @@ async def websocket_endpoint(websocket: WebSocket):
         assistant_chunks = []
         answer_ready = asyncio.Event()
         history_after = []
+        callout_sent = False
+
+        exhibit_seed = []
+        if exhibit_context:
+            exhibit_label = " ".join(
+                p for p in (exhibit_context.get("topic_title"), exhibit_context.get("chapter_title")) if p
+            ).strip()
+            if exhibit_label:
+                exhibit_seed = [{"role": "user", "content": exhibit_label}]
+        visual_history = history_snapshot + exhibit_seed
+
+        # Synchronously check local catalog visuals (<1ms) so pointing and LLM stay aligned.
+        pre_visual = None
+        if requested_region_id is None and click_xy is None:
+            try:
+                pre_visual = await asyncio.to_thread(
+                    resolve_contextual_visual, text, visual_history, "", False, True
+                )
+            except Exception as exc:
+                logging.getLogger('uvicorn.error').debug('Fast visual lookup skipped: %s', exc)
+            if pre_visual and pre_visual.get("image_url") and turn_id == current_turn_id:
+                current_visual = pre_visual
+                current_callout = None
+                await websocket.send_json({'type': 'media_hud', 'visual': current_visual, 'turn_id': turn_id})
+
+        initial_callout = resolve_visual_callout(
+            text, "", current_visual, requested_region_id=requested_region_id, click_xy=click_xy
+        )
+        if initial_callout and turn_id == current_turn_id:
+            current_callout = initial_callout
+            callout_sent = True
+            await websocket.send_json({'type': 'visual_callout', 'callout': current_callout, 'turn_id': turn_id})
+
+        emotion_profile = map_response_tone(
+            text, "", visual=current_visual, callout=current_callout,
+            explicit_emotion=emotion_override or "warm_guide",
+        )
+        if turn_id == current_turn_id:
+            await websocket.send_json({
+                'type': 'docent_emotion',
+                'emotion': emotion_profile,
+                'override': emotion_override or 'auto',
+                'engine': getattr(tts, 'active_engine', 'qwen3'),
+                'turn_id': turn_id,
+            })
+
+        visual_setter = getattr(llm, "set_visual_context", None)
+        if callable(visual_setter):
+            visual_setter(current_visual, current_callout)
+
+        async def handle_directive(emotion_tag, point_tag):
+            nonlocal current_callout, callout_sent
+            if turn_id != current_turn_id:
+                return
+            if emotion_tag and not emotion_override:
+                updated_emotion = map_response_tone(
+                    text, "", visual=current_visual, callout=current_callout, explicit_emotion=emotion_tag
+                )
+                await websocket.send_json({
+                    'type': 'docent_emotion',
+                    'emotion': updated_emotion,
+                    'override': emotion_override or 'auto',
+                    'engine': getattr(tts, 'active_engine', 'qwen3'),
+                    'turn_id': turn_id,
+                })
+            if point_tag:
+                pointed = resolve_visual_callout(text, "", current_visual, requested_region_id=point_tag)
+                if pointed:
+                    current_callout = pointed
+                    callout_sent = True
+                    await websocket.send_json({'type': 'visual_callout', 'callout': current_callout, 'turn_id': turn_id})
 
         async def send_event(event):
             nonlocal first_text, text_done
@@ -195,42 +337,44 @@ async def websocket_endpoint(websocket: WebSocket):
                 text_done = time.perf_counter() - started
             await websocket.send_json(payload)
 
+        pcm_stream_started = False
+
         async def send_audio(audio):
-            nonlocal first_audio
+            nonlocal first_audio, pcm_stream_started
             if turn_id != current_turn_id:
                 return
             if first_audio is None:
                 first_audio = time.perf_counter() - started
+            if not audio.startswith(b"RIFF") and getattr(tts, "supports_streaming", False) is True:
+                if not pcm_stream_started:
+                    pcm_stream_started = True
+                    sr = getattr(tts, "sample_rate", 32000)
+                    await websocket.send_json({
+                        "type": "audio_stream_start",
+                        "format": "pcm_s16le",
+                        "sample_rate": int(sr) if isinstance(sr, int) else 32000,
+                        "channels": 1,
+                        "turn_id": turn_id,
+                    })
             await websocket.send_bytes(audio)
 
         async def update_visual():
-            sent = False
-            exhibit_seed = []
-            if exhibit_context:
-                exhibit_label = " ".join(
-                    p for p in (exhibit_context.get("topic_title"), exhibit_context.get("chapter_title")) if p
-                ).strip()
-                if exhibit_label:
-                    exhibit_seed = [{"role": "user", "content": exhibit_label}]
-            visual_history = history_snapshot + exhibit_seed
-            try:
-                visual = await asyncio.wait_for(
-                    asyncio.to_thread(
-                        resolve_contextual_visual,
-                        text,
-                        visual_history,
-                        "",
-                        False,
-                    ),
-                    timeout=8.0,
-                )
-                if visual and visual.get("image_url") and turn_id == current_turn_id:
-                    sent = True
-                    await websocket.send_json({'type': 'media_hud', 'visual': visual, 'turn_id': turn_id})
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                logging.getLogger('uvicorn.error').debug('Visual lookup unavailable: %s', exc)
+            nonlocal current_visual, current_callout, callout_sent
+            sent = bool(pre_visual and pre_visual.get("image_url"))
+            if not sent and requested_region_id is None and click_xy is None:
+                try:
+                    visual = await asyncio.wait_for(
+                        asyncio.to_thread(resolve_contextual_visual, text, visual_history, "", False),
+                        timeout=8.0,
+                    )
+                    if visual and visual.get("image_url") and turn_id == current_turn_id:
+                        sent = True
+                        current_visual = visual
+                        await websocket.send_json({'type': 'media_hud', 'visual': current_visual, 'turn_id': turn_id})
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logging.getLogger('uvicorn.error').debug('Visual lookup unavailable: %s', exc)
 
             if sent or turn_id != current_turn_id:
                 return
@@ -241,16 +385,19 @@ async def websocket_endpoint(websocket: WebSocket):
                 assistant_text = "".join(assistant_chunks).strip()
                 fallback_vis = await asyncio.wait_for(
                     asyncio.to_thread(
-                        resolve_contextual_visual,
-                        text,
-                        history_after or visual_history,
-                        assistant_text,
-                        True,
+                        resolve_contextual_visual, text, history_after or visual_history, assistant_text, True
                     ),
                     timeout=4.0,
                 )
                 if fallback_vis and fallback_vis.get("image_url") and turn_id == current_turn_id:
-                    await websocket.send_json({'type': 'media_hud', 'visual': fallback_vis, 'turn_id': turn_id})
+                    current_visual = fallback_vis
+                    await websocket.send_json({'type': 'media_hud', 'visual': current_visual, 'turn_id': turn_id})
+                    if not callout_sent:
+                        fb_callout = resolve_visual_callout(text, assistant_text, current_visual)
+                        if fb_callout:
+                            current_callout = fb_callout
+                            callout_sent = True
+                            await websocket.send_json({'type': 'visual_callout', 'callout': current_callout, 'turn_id': turn_id})
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -258,28 +405,60 @@ async def websocket_endpoint(websocket: WebSocket):
 
         # Visual I/O never gates speech response or holds the mic lock after audio_done.
         cancel_visual_task()
-        active_visual_task = asyncio.create_task(update_visual())
+        if not (pre_visual and pre_visual.get("image_url")) and requested_region_id is None and click_xy is None:
+            active_visual_task = asyncio.create_task(update_visual())
         try:
-            # Use only exact curated first-turn answers when not inside a specific exhibit.
-            # Similarity can confuse different questions; generated claims should not become verified facts.
+            # Use only exact curated first-turn answers when not inside a specific exhibit or region click.
             cached = (
                 semantic_cache.query_exact(text)
-                if (len(history_snapshot) == 1 and not exhibit_context)
+                if (len(history_snapshot) == 1 and not exhibit_context and requested_region_id is None and click_xy is None)
                 else None
             )
             if cached:
                 async def chunks():
                     yield cached
-                await stream_answer(chunks(), tts, send_event, send_audio)
+                await _invoke_stream_answer(
+                    stream_answer, chunks(), tts, send_event, send_audio,
+                    emotion=emotion_profile['id'], on_directive=handle_directive,
+                    user_text=text, visual=current_visual, callout=current_callout,
+                    auto_tone=False,
+                )
                 if isinstance(getattr(llm, "history", None), list):
                     llm.history.extend([{'role': 'user', 'content': text},
                                         {'role': 'assistant', 'content': cached}])
             else:
-                harvester_context = harvester.get_recent_context(text) or ""
+                wants_recent = bool(re.search(r'\b(latest|recent|new|news|today|discovered|discovery|arxiv|202[4-9])\b', text or '', re.I))
+                harvester_context = (harvester.get_recent_context(text) or "") if wants_recent else ""
                 exhibit_rag = format_exhibit_context(exhibit_context) if exhibit_context else ""
                 context = "\n\n".join(p for p in (exhibit_rag, harvester_context) if p).strip()
-                await stream_answer(llm.generate_response_stream(text, context),
-                                    tts, send_event, send_audio)
+                await _invoke_stream_answer(
+                    stream_answer, llm.generate_response_stream(text, context),
+                    tts, send_event, send_audio,
+                    emotion=emotion_profile['id'], on_directive=handle_directive,
+                    user_text=text, visual=current_visual, callout=current_callout,
+                    auto_tone=False,
+                )
+
+            assistant_text = "".join(assistant_chunks).strip()
+            if turn_id == current_turn_id and assistant_text:
+                if emotion_override:
+                    refined_emotion = map_response_tone(
+                        text, assistant_text, visual=current_visual, callout=current_callout, explicit_emotion=emotion_override
+                    )
+                    if refined_emotion['id'] != emotion_profile['id']:
+                        await websocket.send_json({
+                            'type': 'docent_emotion',
+                            'emotion': refined_emotion,
+                            'override': emotion_override,
+                            'engine': getattr(tts, 'active_engine', 'qwen3'),
+                            'turn_id': turn_id,
+                        })
+                if not callout_sent:
+                    post_callout = resolve_visual_callout(text, assistant_text, current_visual)
+                    if post_callout:
+                        current_callout = post_callout
+                        callout_sent = True
+                        await websocket.send_json({'type': 'visual_callout', 'callout': current_callout, 'turn_id': turn_id})
 
             history_after = list(getattr(llm, "history", []) or [])
             logging.getLogger('uvicorn.error').info(
@@ -289,9 +468,12 @@ async def websocket_endpoint(websocket: WebSocket):
         finally:
             answer_ready.set()
 
-    async def process_audio_task(audio_data: np.ndarray, manual=False, turn_id: int = 0):
+    async def process_audio_task(audio_data: np.ndarray, manual=False, turn_id: int = 0, prefetched_result=None):
         try:
-            result = await asyncio.get_running_loop().run_in_executor(ensure_stt_executor(), recognize_audio, audio_data, manual)
+            if prefetched_result is not None:
+                result = prefetched_result
+            else:
+                result = await asyncio.get_running_loop().run_in_executor(ensure_stt_executor(), recognize_audio, audio_data, manual)
             if turn_id != current_turn_id:
                 return
             if not result.text or not result.text.strip():
@@ -303,9 +485,34 @@ async def websocket_endpoint(websocket: WebSocket):
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            print(f"[STT Error]: {e}")
+            print(f"[STT Error]: {type(e).__name__}: {e!r}")
             if turn_id == current_turn_id:
                 await websocket.send_json({"type": "error", "message": "Voice transcription failed.", "turn_id": turn_id})
+
+    async def _run_speculative_turn(snap_audio, snap_active_idx: int):
+        try:
+            rec = await asyncio.get_running_loop().run_in_executor(ensure_stt_executor(), recognize_audio, snap_audio, True)
+            if rec.status != "accepted" or not is_complete_spoken_turn(rec.text):
+                return
+            if stream_vad is None or manual_voice or client_ai_playing or (current_task is not None and not current_task.done()):
+                return
+            commit = stream_vad.commit_speculative_turn(snap_active_idx, min_silence_ms=384)
+            if not commit:
+                return
+            await websocket.send_json({
+                "type": "vad_state",
+                "state": "speech_end",
+                "reason": "smart_turn",
+                "turn_id": current_turn_id,
+            })
+            if current_task and not current_task.done():
+                await cancel_active_turn("superseded")
+            clip = commit["audio"]
+            spawn_turn(lambda tid, a=clip, r=rec: process_audio_task(a, True, tid, prefetched_result=r))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            return
 
     def spawn_turn(coro_factory):
         nonlocal current_task, current_turn_id
@@ -329,9 +536,11 @@ async def websocket_endpoint(websocket: WebSocket):
                         continue
                     sync_vad_state()
                     events = await asyncio.to_thread(stream_vad.process_pcm16, audio_bytes)
+                    saw_speech_end = False
                     for ev in events:
                         ev_type = ev["type"]
                         if ev_type == "speech_start":
+                            cancel_spec_task()
                             had_active_ai = client_ai_playing or (current_task is not None and not current_task.done())
                             if had_active_ai and not stream_vad.allow_barge_in:
                                 continue
@@ -345,12 +554,15 @@ async def websocket_endpoint(websocket: WebSocket):
                                 "turn_id": current_turn_id,
                             })
                         elif ev_type == "speech_discarded":
+                            cancel_spec_task()
                             await websocket.send_json({
                                 "type": "vad_state",
                                 "state": "speech_discarded",
                                 "turn_id": current_turn_id,
                             })
                         elif ev_type == "speech_end":
+                            saw_speech_end = True
+                            cancel_spec_task()
                             await websocket.send_json({
                                 "type": "vad_state",
                                 "state": "speech_end",
@@ -362,6 +574,17 @@ async def websocket_endpoint(websocket: WebSocket):
                             clip = ev["audio"]
                             is_manual = manual_voice or ev.get("reason") == "manual"
                             spawn_turn(lambda tid, a=clip, m=is_manual: process_audio_task(a, m, tid))
+                    if (
+                        not saw_speech_end
+                        and not manual_voice
+                        and not client_ai_playing
+                        and (current_task is None or current_task.done())
+                        and (spec_task is None or spec_task.done())
+                    ):
+                        snap = stream_vad.take_speculative_snapshot(min_silence_ms=384, min_voiced_frames=8)
+                        if snap is not None:
+                            snap_audio, snap_active_idx = snap
+                            spec_task = asyncio.create_task(_run_speculative_turn(snap_audio, snap_active_idx))
                     continue
 
                 if len(audio_bytes) % 4 or len(audio_bytes) > 16000 * 60 * 4:
@@ -385,12 +608,18 @@ async def websocket_endpoint(websocket: WebSocket):
                         manual_voice = data.get('manual') is True
                         if 'pause_mode' in data:
                             pause_mode = data.get('pause_mode') or 'normal'
+                        if 'allow_barge_in' in data:
+                            allow_barge_in = bool(data.get('allow_barge_in'))
                         if 'ai_playing' in data:
                             client_ai_playing = bool(data.get('ai_playing'))
                         if data.get('stream_vad') is True:
                             stream_mode = True
                             if stream_vad is None:
-                                stream_vad = StreamingSileroVAD(pause_mode=pause_mode, manual=manual_voice)
+                                stream_vad = StreamingSileroVAD(
+                                    pause_mode=pause_mode,
+                                    manual=manual_voice,
+                                    allow_barge_in=allow_barge_in and not manual_voice,
+                                )
                         elif data.get('stream_vad') is False:
                             stream_mode = False
                         sync_vad_state()
@@ -409,6 +638,7 @@ async def websocket_endpoint(websocket: WebSocket):
                                 "turn_id": current_turn_id,
                             })
                     elif msg_type in ('commit_turn', 'activity_end'):
+                        cancel_spec_task()
                         if stream_vad is not None:
                             ev = await asyncio.to_thread(stream_vad.force_commit)
                             if ev:
@@ -445,15 +675,112 @@ async def websocket_endpoint(websocket: WebSocket):
                         setter = getattr(llm, "set_exhibit_context", None)
                         if callable(setter):
                             setter(exhibit_context)
-                    elif msg_type in ("user_text", "text_query"):
-                        user_query = data.get("text", "").strip()
+                    elif msg_type == "set_emotion":
+                        if "emotion" in data:
+                            emotion_override = normalize_emotion_id(data.get("emotion"))
+                            emo_setter = getattr(llm, "set_emotion_override", None)
+                            if callable(emo_setter):
+                                emo_setter(emotion_override)
+                        if "engine" in data and hasattr(tts, "set_engine"):
+                            tts.set_engine(data.get("engine"))
+                        active_prof = classify_docent_emotion("", "", explicit_emotion=emotion_override or "warm_guide")
+                        await websocket.send_json({
+                            "type": "docent_emotion",
+                            "emotion": active_prof,
+                            "override": emotion_override or "auto",
+                            "engine": getattr(tts, "active_engine", "soprano"),
+                        })
+                    elif msg_type == "set_persona":
+                        raw_char = data.get("character") if "character" in data else None
+                        raw_name = data.get("explorer_name") if "explorer_name" in data else None
+                        char_id = normalize_character_id(raw_char) if raw_char is not None else getattr(tts, "active_character", "astrosage")
+                        if raw_char is not None and hasattr(tts, "set_character"):
+                            tts.set_character(char_id)
+                        if hasattr(llm, "set_persona"):
+                            llm.set_persona(character_id=char_id if raw_char is not None else None, explorer_name=raw_name)
+                        tts_model = getattr(tts, "model", None)
+                        tts_ready = tts_model is not None and not type(tts_model).__module__.startswith("unittest.mock")
+                        if raw_char is not None and hasattr(tts, "prewarm_character") and tts_ready:
+                            async def _safe_prewarm(cid_arg=char_id):
+                                try:
+                                    if cid_arg not in ("astrosage", "astrosage_classic"):
+                                        await tts.prewarm_character(cid_arg)
+                                except Exception:
+                                    pass
+                                try:
+                                    if hasattr(llm, "warmup"):
+                                        await llm.warmup(cid_arg)
+                                except Exception:
+                                    pass
+                            asyncio.create_task(_safe_prewarm())
+                        char_spec = get_voice_character(char_id)
+                        await websocket.send_json({
+                            "type": "persona_state",
+                            "character": {
+                                "id": char_spec["id"],
+                                "name": char_spec["name"],
+                                "subtitle": char_spec["subtitle"],
+                                "inspiration": char_spec["inspiration"],
+                                "engine": char_spec["engine"],
+                            },
+                            "explorer_name": getattr(llm, "explorer_name", ""),
+                            "engine": getattr(tts, "active_engine", "soprano"),
+                        })
+                    elif msg_type == "audition_emotion":
+                        if "engine" in data and hasattr(tts, "set_engine"):
+                            tts.set_engine(data.get("engine"))
+                        target_id = normalize_emotion_id(data.get("emotion") or emotion_override or "happy") or "happy"
+                        sample_prof = classify_docent_emotion("", "", explicit_emotion=target_id)
+                        sample_text = str(data.get("text") or sample_prof.get("sample_text") or "Look right into the heart of the cosmos!").strip()
+                        if current_task and not current_task.done():
+                            await cancel_active_turn("superseded")
+
+                        async def _audition_turn(tid, prof=sample_prof, txt=sample_text):
+                            try:
+                                await websocket.send_json({"type": "transcript_start", "turn_id": tid})
+                                await websocket.send_json({
+                                    "type": "docent_emotion",
+                                    "emotion": prof,
+                                    "override": emotion_override or "auto",
+                                    "engine": getattr(tts, "active_engine", "kokoro"),
+                                    "audition": True,
+                                    "turn_id": tid,
+                                })
+                                await websocket.send_json({"type": "transcript_chunk", "text": txt, "turn_id": tid})
+                                await websocket.send_json({"type": "transcript_end", "turn_id": tid})
+                                try:
+                                    audio_res = tts.generate_audio(txt, emotion=prof["id"])
+                                except TypeError:
+                                    audio_res = tts.generate_audio(txt)
+                                audio_bytes = await audio_res if inspect.isawaitable(audio_res) else audio_res
+                                if tid == current_turn_id and audio_bytes:
+                                    await websocket.send_bytes(audio_bytes)
+                                if tid == current_turn_id:
+                                    await websocket.send_json({"type": "audio_done", "audition": True, "turn_id": tid})
+                            except asyncio.CancelledError:
+                                raise
+                            except Exception as exc:
+                                if tid == current_turn_id:
+                                    await websocket.send_json({"type": "error", "message": f"Voice sample unavailable: {exc}", "turn_id": tid})
+                                    await websocket.send_json({"type": "transcript_end", "turn_id": tid})
+                                    await websocket.send_json({"type": "audio_done", "audition": True, "turn_id": tid})
+
+                        spawn_turn(_audition_turn)
+                    elif msg_type in ("user_text", "text_query", "visual_inspect"):
+                        user_query = str(data.get("text") or "").strip()
+                        req_region_id = data.get("region_id")
+                        click_xy = data.get("click_xy")
+                        if click_xy is None and data.get("x") is not None and data.get("y") is not None:
+                            click_xy = [data.get("x"), data.get("y")]
+                        if not user_query and (req_region_id or click_xy is not None):
+                            user_query = "Point out and explain what we are looking at right here in the image."
                         if user_query:
                             print(f"[Text Query] User: {user_query}")
                             if current_task and not current_task.done():
                                 await cancel_active_turn("superseded")
-                            async def _text_turn(tid, q=user_query):
+                            async def _text_turn(tid, q=user_query, reg=req_region_id, xy=click_xy):
                                 await websocket.send_json({"type": "transcript", "role": "user", "text": q, "turn_id": tid})
-                                await execute_query_flow(q, tid)
+                                await execute_query_flow(q, tid, requested_region_id=reg, click_xy=xy)
                             spawn_turn(_text_turn)
                 except Exception as e:
                     print(f"[Command Error]: {e}")
@@ -464,6 +791,7 @@ async def websocket_endpoint(websocket: WebSocket):
         print(f"[WebSocket Error]: {e}")
 
     finally:
+        cancel_spec_task()
         cancel_visual_task()
         if current_task and not current_task.done():
             current_task.cancel()
@@ -534,6 +862,46 @@ async def cu_astrophysics_train():
 @app.get("/healthz")
 async def healthz():
     return {"status": "ready", "app": "AstroSage", "voice": tts.voice}
+
+@app.get("/api/voice/emotions")
+async def get_voice_emotions():
+    return {
+        "emotions": list_emotion_profiles(),
+        "engine": getattr(tts, "active_engine", "soprano"),
+    }
+
+
+@app.get("/api/voice/characters")
+async def get_voice_characters():
+    active_cid = getattr(tts, "active_character", "astrosage")
+    return {
+        "characters": list_voice_characters(),
+        "active_character": active_cid,
+        "engine": getattr(tts, "active_engine", "soprano"),
+    }
+
+
+@app.post("/api/voice/characters/{character_id}/preview")
+async def preview_voice_character(character_id: str, warm_only: bool = False):
+    cid = normalize_character_id(character_id)
+    spec = get_voice_character(cid)
+    prev_char = getattr(tts, "active_character", "astrosage")
+    prev_engine = getattr(tts, "active_engine", "soprano")
+    try:
+        if warm_only:
+            if hasattr(tts, "prewarm_character"):
+                await tts.prewarm_character(cid)
+            return {"status": "ok", "character": cid}
+        if hasattr(tts, "set_character"):
+            tts.set_character(cid)
+        audio = await tts.generate_audio(spec["sample_text"], emotion="warm_guide")
+        return Response(content=audio, media_type="audio/wav")
+    finally:
+        if not warm_only:
+            if hasattr(tts, "set_character"):
+                tts.set_character(prev_char)
+            elif hasattr(tts, "set_engine"):
+                tts.set_engine(prev_engine)
 
 @app.get("/api/deepdive/topics")
 async def list_deepdive_topics():

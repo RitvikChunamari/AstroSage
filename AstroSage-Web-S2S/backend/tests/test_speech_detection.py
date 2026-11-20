@@ -42,6 +42,66 @@ class DetectionTests(unittest.TestCase):
         for phrase in ['I I want to know about the Sun', 'So I need mercy', 'Is Saturn cold?', 'someone is talking']:
             self.assertEqual(stt.correct_dysarthric_transcript(phrase),phrase)
 
+    def test_dysarthria_parakeet_normalization_formatting_and_patient_vad(self):
+        from speech_detection import StreamingSileroVAD
+        from types import SimpleNamespace
+
+        # Quiet speech gets leveled gently and padded without clipping
+        quiet = (0.005 * np.sin(2.0 * np.pi * 220.0 * np.arange(16000) / 16000.0)).astype(np.float32)
+        norm = stt._normalize_speech_audio(quiet)
+        self.assertGreater(len(norm), len(quiet) + 6000)
+        self.assertLessEqual(float(np.max(np.abs(norm))), 0.93)
+        self.assertGreater(float(np.sqrt(np.mean(norm * norm))), float(np.sqrt(np.mean(quiet * quiet))))
+
+        # Formatting cleans capitalization without altering spoken words
+        self.assertEqual(stt._format_parakeet_transcript("i want to know about mars"), "I want to know about mars")
+        self.assertEqual(stt._format_parakeet_transcript("i'm asking about black holes"), "I'm asking about black holes")
+
+        # Patient mode allows 2.2s pauses and softer dysarthric speech onset (0.34, 2 frames)
+        vad = StreamingSileroVAD(prob_fn=lambda _: 0.36, pause_mode='patient')
+        self.assertEqual(vad.silence_duration_ms, 2200)
+        pcm = (np.clip(0.05 * np.sin(2.0 * np.pi * 220.0 * np.arange(512) / 16000.0), -1.0, 1.0) * 32767).astype('<i2').tobytes()
+        events = vad.process_pcm16(pcm) + vad.process_pcm16(pcm)
+        self.assertTrue(any(e['type'] == 'speech_start' for e in events))
+
+        # recognize_audio uses Parakeet dysarthria model cleanly when available
+        class FakeParakeet:
+            def generate(self, _arr):
+                return SimpleNamespace(text="what is a black hole")
+
+        with patch.object(stt, 'speech_evidence', return_value={'valid': True, 'speech': True}), \
+             patch.object(stt, '_get_parakeet_model', return_value=FakeParakeet()):
+            rec = stt.recognize_audio(np.ones(16000, dtype=np.float32) * 0.02)
+            self.assertEqual(rec.status, 'accepted')
+            self.assertEqual(rec.text, 'What is a black hole')
+
+    def test_smart_turn_completeness_and_barge_in_echo_rejection(self):
+        from speech_detection import StreamingSileroVAD, is_complete_spoken_turn
+
+        # Incomplete dysarthric pause phrases must NOT trigger early Smart-Turn commit
+        for incomplete in ['Tell me about', 'What is', 'Why do stars and', 'The Moon has a', 'um', 'Black']:
+            self.assertFalse(is_complete_spoken_turn(incomplete), f"Expected incomplete hold for: {incomplete!r}")
+
+        # Complete questions and standalone greetings commit promptly
+        for complete in ['What is a black hole?', 'Why does Mars look red', 'Hello', 'Thank you']:
+            self.assertTrue(is_complete_spoken_turn(complete), f"Expected early commit for: {complete!r}")
+
+        # Soft speaker leak / background echo during AI playback must NOT fire false barge-in
+        leak_frame = (0.014 * np.sin(2.0 * np.pi * 220.0 * np.arange(512) / 16000.0)).astype(np.float32)
+        vad = StreamingSileroVAD(prob_fn=lambda _: 0.72, ai_speaking=True, allow_barge_in=True, pause_mode='patient')
+        events = []
+        for _ in range(10):
+            events.extend(vad.process_float32(leak_frame))
+        self.assertFalse(any(e['type'] == 'speech_start' for e in events))
+
+        # Intentional louder human barge-in fires cleanly after sustained speech onset
+        user_frame = (0.08 * np.sin(2.0 * np.pi * 220.0 * np.arange(512) / 16000.0)).astype(np.float32)
+        vad_human = StreamingSileroVAD(prob_fn=lambda _: 0.90, ai_speaking=True, allow_barge_in=True, pause_mode='patient')
+        human_events = []
+        for _ in range(6):
+            human_events.extend(vad_human.process_float32(user_frame))
+        self.assertTrue(any(e['type'] == 'speech_start' and e['barge_in'] for e in human_events))
+
 class SampleTests(unittest.TestCase):
     def test_consent_validation_and_session_split(self):
         payload={'consent':True,'transcript':'The Moon','session':'session-one','audio':base64.b64encode(np.zeros(16000,dtype='<f4').tobytes()).decode()}

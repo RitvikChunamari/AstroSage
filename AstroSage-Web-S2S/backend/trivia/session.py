@@ -11,7 +11,7 @@ from .bank import parse_answer, parse_difficulty, parse_mode
 from visuals.library import resolve_space_visual
 
 class TriviaSession:
-    def __init__(self,ws,bank,tts,recognize,executor,harvester,session,answer_seconds=10,mode='everything',read_questions=False):
+    def __init__(self,ws,bank,tts,recognize,executor,harvester,session,answer_seconds=10,mode='everything',read_questions=True):
         self.ws,self.bank,self.tts=ws,bank,tts
         self.recognize,self.executor,self.harvester=recognize,executor,harvester
         self.session=session if re.fullmatch(r'[a-zA-Z0-9-]{8,80}',session) else str(uuid.uuid4())
@@ -156,6 +156,7 @@ class TriviaSession:
                 q['visual'] = visual
 
         await self.send('question',question=public,difficulty=self.difficulty,mode=self.mode,
+                        read_questions=bool(self.read_questions),seconds=self.seconds,
                         round=self.round_number,round_question=self.round_question,
                         round_total=self.round_size,round_correct=self.round_correct,
                         round_points=self.round_points,**self.bank.stats(self.session))

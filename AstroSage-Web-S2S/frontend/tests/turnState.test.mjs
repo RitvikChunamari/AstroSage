@@ -12,7 +12,7 @@ import {
   FrameChunker,
 } from '../src/audio/pcm.js';
 
-test('voice speech_start is ignored during SPEAKING and stale interrupted/audio_done never clobber RECORDING or PROCESSING', () => {
+test('voice barge-in transitions SPEAKING to RECORDING cleanly while stale interrupted/audio_done stay fenced', () => {
   let ctx = createInitialTurnContext();
   ctx = reduceTurnEvent(ctx, { type: 'MIC_STARTED' });
   assert.equal(ctx.appState, 'LISTENING');
@@ -21,20 +21,24 @@ test('voice speech_start is ignored during SPEAKING and stale interrupted/audio_
   assert.equal(ctx.appState, 'SPEAKING');
   assert.equal(ctx.activeAssistantTurnId, 1);
 
-  // Automatic voice barge-in is disabled while AI is speaking
+  // Full-duplex default: voice barge-in interrupts AI and moves straight to RECORDING
   ctx = reduceTurnEvent(ctx, { type: 'vad_state', state: 'speech_start', barge_in: true });
-  assert.equal(ctx.appState, 'SPEAKING');
-  assert.equal(ctx.recordingTurn, false);
-
-  // Explicit Stop button interrupts AI and returns to LISTENING
-  ctx = reduceTurnEvent(ctx, { type: 'LOCAL_INTERRUPT' });
-  assert.equal(ctx.appState, 'LISTENING');
-  assert.equal(ctx.ignoredTurnId, 1);
-
-  // User starts speaking -> RECORDING
-  ctx = reduceTurnEvent(ctx, { type: 'vad_state', state: 'speech_start', barge_in: false });
   assert.equal(ctx.appState, 'RECORDING');
   assert.equal(ctx.recordingTurn, true);
+  assert.equal(ctx.ignoredTurnId, 1);
+
+  // Half-duplex opt-out: explicit allowBargeIn: false ignores speech_start while AI talks
+  let halfDuplex = createInitialTurnContext();
+  halfDuplex = reduceTurnEvent(halfDuplex, { type: 'MIC_STARTED' });
+  halfDuplex = reduceTurnEvent(halfDuplex, { type: 'transcript_start', turn_id: 1 });
+  halfDuplex = reduceTurnEvent(halfDuplex, { type: 'vad_state', state: 'speech_start', barge_in: true, allowBargeIn: false });
+  assert.equal(halfDuplex.appState, 'SPEAKING');
+  assert.equal(halfDuplex.recordingTurn, false);
+
+  // Explicit Stop button interrupts half-duplex AI and returns to LISTENING
+  halfDuplex = reduceTurnEvent(halfDuplex, { type: 'LOCAL_INTERRUPT' });
+  assert.equal(halfDuplex.appState, 'LISTENING');
+  assert.equal(halfDuplex.ignoredTurnId, 1);
 
   // Stale interrupted confirmation arrives for turn 1 while user is STILL recording
   ctx = reduceTurnEvent(ctx, { type: 'interrupted', turn_id: 1 });
@@ -72,7 +76,7 @@ test('stale transcript_start from cancelled turn is dropped once explicit interr
   assert.equal(ctx.activeAssistantTurnId, 3);
 });
 
-test('mic capture stays muted during PROCESSING, SPEAKING, SPEAKING_TAIL, and 300ms post-playback echo guard', () => {
+test('full-duplex mic stays active during SPEAKING with AEC while muting only during PROCESSING or half-duplex opt-out', () => {
   let ctx = createInitialTurnContext();
   ctx = reduceTurnEvent(ctx, { type: 'MIC_STARTED' });
   assert.equal(
@@ -89,30 +93,39 @@ test('mic capture stays muted during PROCESSING, SPEAKING, SPEAKING_TAIL, and 30
     false
   );
 
-  // Blocked while AI speaks and while audio tail finishes playing
+  // Full-duplex enabled (default): mic streams during SPEAKING & SPEAKING_TAIL for hands-free barge-in
   ctx = reduceTurnEvent(ctx, { type: 'transcript_start', turn_id: 1 });
   assert.equal(ctx.appState, 'SPEAKING');
   assert.equal(
-    canAcceptSpeechTrigger(ctx, { now: 1100, isPlayingAudio: true, echoGuardMs: 300 }),
+    canAcceptSpeechTrigger(ctx, { now: 1100, isPlayingAudio: true, allowBargeIn: true, echoGuardMs: 300 }),
+    true
+  );
+  // Half-duplex opt-out (manual or externalPlaying): mic stays muted
+  assert.equal(
+    canAcceptSpeechTrigger(ctx, { now: 1100, isPlayingAudio: true, allowBargeIn: false, echoGuardMs: 300 }),
     false
   );
 
   ctx = reduceTurnEvent(ctx, { type: 'audio_done', turn_id: 1, isPlayingAudio: true });
   assert.equal(ctx.appState, 'SPEAKING_TAIL');
   assert.equal(
-    canAcceptSpeechTrigger(ctx, { now: 1200, isPlayingAudio: true, echoGuardMs: 300 }),
+    canAcceptSpeechTrigger(ctx, { now: 1200, isPlayingAudio: true, allowBargeIn: true, echoGuardMs: 300 }),
+    true
+  );
+  assert.equal(
+    canAcceptSpeechTrigger(ctx, { now: 1200, isPlayingAudio: true, allowBargeIn: false, echoGuardMs: 300 }),
     false
   );
 
-  // Playback drains -> returns to LISTENING, guarded for 300ms echo window, then accepts speech
+  // Playback drains -> returns to LISTENING; half-duplex enforces 300ms echo guard, full-duplex stays ready
   ctx = reduceTurnEvent(ctx, { type: 'PLAYBACK_ENDED', now: 2000, drained: true });
   assert.equal(ctx.appState, 'LISTENING');
   assert.equal(
-    canAcceptSpeechTrigger(ctx, { now: 2150, isPlayingAudio: false, echoGuardMs: 300 }),
+    canAcceptSpeechTrigger(ctx, { now: 2150, isPlayingAudio: false, allowBargeIn: false, echoGuardMs: 300 }),
     false
   );
   assert.equal(
-    canAcceptSpeechTrigger(ctx, { now: 2350, isPlayingAudio: false, echoGuardMs: 300 }),
+    canAcceptSpeechTrigger(ctx, { now: 2350, isPlayingAudio: false, allowBargeIn: false, echoGuardMs: 300 }),
     true
   );
 });

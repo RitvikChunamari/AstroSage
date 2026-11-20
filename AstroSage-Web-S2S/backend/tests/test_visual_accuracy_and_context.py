@@ -342,7 +342,7 @@ class VisualAccuracyAndContextTests(unittest.TestCase):
                     hud5 = [e["visual"] for e in ev5 if e.get("type") == "media_hud"]
                     txt5 = "".join(e.get("text", "") for e in ev5 if e.get("type") == "transcript_chunk")
                     self.assertEqual(hud5, [])
-                    self.assertIn("outside of space science", txt5.lower())
+                    self.assertIn("astronomy and space", txt5.lower())
 
 
 if __name__ == "__main__":

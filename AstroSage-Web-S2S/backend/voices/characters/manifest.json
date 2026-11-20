@@ -1,0 +1,23 @@
+{
+  "designer_model": "mel-roformer-kim-vocal-2-mlx + MossFormer2_SE_48K_MLX",
+  "characters": {
+    "experienced_astrophysicist": {
+      "file": "experienced_astrophysicist.wav",
+      "name": "Experienced Astrophysicist",
+      "inspiration": "Experienced Astrophysicist",
+      "text": "Well, that's the kind of situation we are actually in. The amount of weapons that are available, the United States and the Soviet Union, are so bloated, so grossly in excess of what's needed to dissuade the other, that if it weren't so tragic, it would be laughable.",
+      "sample_rate": 24000,
+      "duration_sec": 14.16,
+      "source": "neural-isolated-studio-reference"
+    },
+    "cosmic_expert": {
+      "file": "cosmic_expert.wav",
+      "name": "Cosmic Expert",
+      "inspiration": "Cosmic Expert",
+      "text": "I can answer this as a physicist. We are warm-blooded creatures, which means my skin temperature is nearly 100 degrees Fahrenheit, and the room I'm in is not. The room I'm in is 70 degrees Fahrenheit.",
+      "sample_rate": 24000,
+      "duration_sec": 9.64,
+      "source": "neural-isolated-studio-reference"
+    }
+  }
+}

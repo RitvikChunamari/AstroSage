@@ -85,6 +85,7 @@ class TestWindowsFasterWhisperFallback(unittest.TestCase):
 
             with patch.object(stt, "HAS_MLX", False), \
                  patch.object(stt, "HAS_FASTER", True), \
+                 patch.object(stt, "_get_parakeet_model", return_value=None), \
                  patch.object(stt, "_faster_model_instance", None), \
                  patch.object(stt, "WhisperModel", FakeWhisperModel), \
                  patch.object(stt, "speech_evidence", return_value={"valid": True, "speech": True}), \
@@ -120,6 +121,7 @@ class TestWindowsFasterWhisperFallback(unittest.TestCase):
 
             with patch.object(stt, "HAS_MLX", False), \
                  patch.object(stt, "HAS_FASTER", True), \
+                 patch.object(stt, "_get_parakeet_model", return_value=None), \
                  patch.object(stt, "_faster_model_instance", None), \
                  patch.object(stt, "WhisperModel", FakeWhisperModel), \
                  patch.object(stt, "speech_evidence", return_value={"valid": True, "speech": True}), \
@@ -143,7 +145,33 @@ class TestWindowsDesktopPackagingScripts(unittest.TestCase):
         self.assertIn("faster-whisper-small.en", script)
         self.assertIn("python-build-standalone", script)
         self.assertIn("ggml-base.dll", script)
+        self.assertIn('"voices"', script)
         self.assertNotIn("link_or_copy_tree(runtime_mac_whisper", script)
+
+    def test_windows_one_click_installer_scripts_and_kokoro_character_presets(self):
+        nsi = (DESKTOP_DIR / "installer.nsi").read_text(encoding="utf-8")
+        self.assertIn("RequestExecutionLevel user", nsi)
+        self.assertIn('LOCALAPPDATA\\Programs\\${APP_NAME}', nsi)
+        self.assertIn('MUI_FINISHPAGE_RUN "$INSTDIR\\${APP_EXE}"', nsi)
+        self.assertIn("fetch-payload.ps1", nsi)
+        self.assertIn("RELEASE_BASE_URL", nsi)
+
+        ps1 = (DESKTOP_DIR / "fetch-payload.ps1").read_text(encoding="utf-8")
+        self.assertIn("astrosage-win64-app.zip", ps1)
+        self.assertIn("astrosage-llm-8b.part-00", ps1)
+        self.assertIn("Get-FileHash", ps1)
+        self.assertIn("tar.exe", ps1)
+
+        builder = (DESKTOP_DIR / "build-win-installer.py").read_text(encoding="utf-8")
+        self.assertIn("Install-AstroSage-Windows-x64.exe", builder)
+        self.assertIn("GITHUB_ASSET_LIMIT_BYTES", builder)
+        self.assertIn("AstroSage-1.0.0-Windows-x64-Setup.iso", builder)
+        self.assertIn("Install AstroSage.exe", builder)
+        self.assertIn("-udf", builder)
+
+        from tts import ProfessionalTTS
+        self.assertIn("experienced_astrophysicist", ProfessionalTTS._CHARACTER_KOKORO_PRESETS)
+        self.assertIn("cosmic_expert", ProfessionalTTS._CHARACTER_KOKORO_PRESETS)
 
 
 if __name__ == "__main__":

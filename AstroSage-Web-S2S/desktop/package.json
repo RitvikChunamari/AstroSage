@@ -7,7 +7,8 @@
   "scripts": {
     "start": "electron .",
     "package": "node package.cjs",
-    "package:win": "node package-win.cjs"
+    "package:win": "node package-win.cjs",
+    "installer:win": "python3 build-win-installer.py"
   },
   "devDependencies": {
     "electron": "44.7.2",

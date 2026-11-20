@@ -590,13 +590,9 @@ class TriviaBank:
             seen = {r[0] for r in self.db.execute('SELECT question FROM seen WHERE session=?', (session,))}
         pool = [q for q in self.all() if q['id'] not in seen and self.is_cu_question(q)]
         if mode and mode not in ('everything', 'all'):
-            mode_pool = [q for q in pool if question_matches_mode(q, mode)]
-            if mode_pool:
-                pool = mode_pool
+            pool = [q for q in pool if question_matches_mode(q, mode)]
         if difficulty and difficulty != 'all':
-            diff_pool = [q for q in pool if q.get('difficulty') == difficulty]
-            if diff_pool:
-                return diff_pool
+            pool = [q for q in pool if q.get('difficulty') == difficulty]
         return pool
 
     def take_cu(self, session, difficulty='all', mode='everything', **kwargs):
@@ -604,12 +600,9 @@ class TriviaBank:
 
     def take_cu_question(self, session, difficulty='all', mode='everything'):
         choices = self.available_cu(session, difficulty=difficulty, mode=mode)
-        if not choices and difficulty != 'all':
-            # Try other difficulties within this mode before giving up
-            choices = self.available_cu(session, difficulty='all', mode=mode)
-        if not choices and mode and mode not in ('everything', 'all'):
-            # Try any unseen CU question across all modes
-            choices = self.available_cu(session, difficulty='all', mode='everything')
+        if not choices and (not difficulty or difficulty in ('all', 'mixed')) and mode and mode not in ('everything', 'all'):
+            # Allow cross-mode CU question only when difficulty itself is unrestricted.
+            choices = self.available_cu(session, difficulty=difficulty, mode='everything')
 
         if not choices:
             return None

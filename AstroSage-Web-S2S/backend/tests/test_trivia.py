@@ -200,13 +200,17 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.s.cancel_tasks(); await self.bank.close(); self.tmp.cleanup()
     async def test_timer_starts_immediately_when_question_narration_off(self):
-        self.assertEqual(self.s.phase, 'answering')
-        self.assertIsNotNone(self.s.timer)
-        self.assertTrue(any(e['type'] == 'answer_window' for e in self.ws.events))
-        await self.s.timer
-        result = next(e for e in self.ws.events if e['type'] == 'result')
+        ws = FakeSocket()
+        s = TriviaSession(ws, self.bank, FakeTTS(), lambda *args: SimpleNamespace(status='accepted', text=''), None, SimpleNamespace(items=[]), 'off-user', answer_seconds=.12, read_questions=False)
+        await s.next()
+        self.assertEqual(s.phase, 'answering')
+        self.assertIsNotNone(s.timer)
+        self.assertTrue(any(e['type'] == 'answer_window' for e in ws.events))
+        await s.timer
+        result = next(e for e in ws.events if e['type'] == 'result')
         self.assertIsNone(result['selected'])
         self.assertTrue(result['explanation'])
+        await s.cancel_tasks()
 
     async def test_timer_only_starts_after_playback_if_narration_enabled(self):
         ws = FakeSocket()
@@ -266,16 +270,25 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         reset=self.bank.reset_score(self.s.session)
         self.assertEqual(reset['total'],0); self.assertEqual(reset['points'],0)
 
-    async def test_question_not_read_aloud_in_trivia(self):
+    async def test_question_read_aloud_before_countdown_timer_starts(self):
         ws = FakeSocket()
-        s = TriviaSession(ws, self.bank, FakeTTS(), lambda *args: SimpleNamespace(status='accepted', text=''), None, SimpleNamespace(items=[]), 'silent-question-test', answer_seconds=.12)
+        s = TriviaSession(ws, self.bank, FakeTTS(), lambda *args: SimpleNamespace(status='accepted', text=''), None, SimpleNamespace(items=[]), 'read-first-user', answer_seconds=.12)
         await s.next()
-        # Verify no audio was generated or sent for reading out the question
-        self.assertEqual(len(ws.audio), 0)
-        self.assertFalse(s.audio_sent)
-        # Phase should directly be answering
+        if s.task:
+            await s.task
+        # Question narration audio must be sent BEFORE any countdown timer begins
+        self.assertGreaterEqual(len(ws.audio), 1)
+        self.assertTrue(s.audio_sent)
+        self.assertEqual(s.phase, 'reading')
+        self.assertIsNone(s.timer)
+        self.assertFalse(any(e['type'] == 'answer_window' for e in ws.events))
+        q_ev = next(e for e in ws.events if e['type'] == 'question')
+        self.assertTrue(q_ev.get('read_questions'))
+
+        # Once audio finishes playing, open_answers starts the countdown timer
+        await s.open_answers()
         self.assertEqual(s.phase, 'answering')
-        # answer_window event should be sent immediately
+        self.assertIsNotNone(s.timer)
         self.assertTrue(any(e['type'] == 'answer_window' for e in ws.events))
         await s.cancel_tasks()
 
@@ -296,8 +309,11 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(s.phase,'setup')
         await s.voice(None)
         if s.task: await s.task
+        if s.task: await s.task
         self.assertEqual(s.difficulty,'hard')
         self.assertEqual(s.question['difficulty'],'hard')
+        self.assertEqual(s.phase,'reading')
+        await s.open_answers()
         self.assertEqual(s.phase,'answering')
         self.assertTrue(any(e['type']=='difficulty_selected' for e in ws.events))
         await s.cancel_tasks()
@@ -364,13 +380,17 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             await s.cancel_tasks()
 
     async def test_session_never_silently_downgrades_chosen_difficulty(self):
+        from unittest.mock import patch
         ws = FakeSocket()
         s = TriviaSession(ws, self.bank, FakeTTS(), lambda *args: None, None, SimpleNamespace(items=[]), 'strict-tier-user', mode='solar-system', answer_seconds=.12)
         s.difficulty = 'expert'
         while self.bank.take('strict-tier-user', difficulty='expert', mode='solar-system') is not None:
             pass
         s.phase = 'idle'
-        await s.next(allow_recycle=False)
+        def _no_replenish(*_a, **_kw):
+            return 0
+        with patch.object(self.bank, 'replenish', side_effect=_no_replenish):
+            await s.next(allow_recycle=False)
         self.assertEqual(s.phase, 'empty')
         await s.cancel_tasks()
 

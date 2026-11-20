@@ -3,7 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f2f1ed" />
+    <meta name="color-scheme" content="dark light" />
+    <script>
+      try {
+        var mode = localStorage.getItem('astrosage-planetarium-theme');
+        var isDay = mode === 'day';
+        document.documentElement.dataset.theme = isDay ? 'day' : 'night';
+        document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', isDay ? 'light' : 'dark');
+      } catch (e) {}
+    </script>
+    <meta name="theme-color" content="#101417" />
     <meta name="description" content="Explore astronomy through conversation, voice, and images with AstroSage." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preload" href="/fonts/Archivo.ttf" as="font" type="font/ttf" crossorigin />
