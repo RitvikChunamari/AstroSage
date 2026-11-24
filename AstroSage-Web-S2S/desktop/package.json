@@ -8,6 +8,7 @@
     "start": "electron .",
     "package": "node package.cjs",
     "package:win": "node package-win.cjs",
+    "installer:mac": "python3 build-mac-installer.py",
     "installer:win": "python3 build-win-installer.py"
   },
   "devDependencies": {

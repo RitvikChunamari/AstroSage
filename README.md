@@ -8,10 +8,16 @@
 
 AstroSage is packaged for **zero-configuration, one-click installation and launch**. All dependencies, pre-built web assets, and neural model files are automated.
 
-### macOS
-1. Double-click **`Install-AstroSage.command`** (or execute `./install.sh` in Terminal).
-   - Automatically provisions an isolated Python environment, installs dependencies, downloads neural voice weights, and launches the application.
-2. For subsequent launches, double-click **`Start-AstroSage.command`** (or `./start.sh`).
+### macOS (One-Click Standalone Desktop App — Apple Silicon — Recommended)
+1. Go to the [**AstroSage Releases**](https://github.com/RitvikChunamari/AstroSage/releases/latest) page.
+2. Under **Assets**, download **`Install-AstroSage-macOS-AppleSilicon.dmg`**:
+   - **If this repository is Public** (or you have `gh` CLI authenticated): downloading **`Install-AstroSage-macOS-AppleSilicon.dmg`** alone is enough — Setup automatically downloads, SHA-256 verifies, and installs the Mac runtime (`astrosage-mac-arm64-app.tar.gz.part-*`) and shared offline 8B astronomy brain (`astrosage-llm-8b.part-00`–`02`).
+   - **If this repository is Private**: download `Install-AstroSage-macOS-AppleSilicon.dmg`, all `astrosage-mac-arm64-app.tar.gz.part-*` files, and `astrosage-llm-8b.part-00`–`02` while signed into GitHub into your **`Downloads`** folder. Setup detects and verifies them locally with zero extra downloads.
+3. Open **`Install-AstroSage-macOS-AppleSilicon.dmg`** and double-click **`Install AstroSage.app`**.
+   - If **macOS Gatekeeper** blocks an ad-hoc build, click **Done** → **System Settings → Privacy & Security** → **Open Anyway** *(or Control-click `Install AstroSage.app` → **Open**)*. Setup automatically clears quarantine from the installed `AstroSage.app`.
+4. Click **Install AstroSage**. It installs the standalone `/Applications/AstroSage.app` (bundled Python 3.14, MLX Parakeet/Whisper STT, Qwen3/Chatterbox/Soprano/Kokoro voices, and Ollama `astrosage:8b` model — no Python, Node.js, or Ollama install needed). Click **Launch AstroSage** when ready; everything works **100% offline** afterward.
+   - **Optional Checksum Check**: Verify downloaded files against `SHA256SUMS-macOS-AppleSilicon.txt`.
+   - **From Source (Git Clone)**: Developers running from a local clone can also double-click **`Install-AstroSage.command`** / **`Start-AstroSage.command`** (or `./install.sh`).
 
 ### Windows (One-Click Standalone Desktop App — Recommended)
 1. Go to the [**AstroSage Releases**](https://github.com/RitvikChunamari/AstroSage/releases/latest) page.

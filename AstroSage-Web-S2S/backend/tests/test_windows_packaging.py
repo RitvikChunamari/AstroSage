@@ -173,6 +173,27 @@ class TestWindowsDesktopPackagingScripts(unittest.TestCase):
         self.assertIn("experienced_astrophysicist", ProfessionalTTS._CHARACTER_KOKORO_PRESETS)
         self.assertIn("cosmic_expert", ProfessionalTTS._CHARACTER_KOKORO_PRESETS)
 
+    def test_mac_one_click_installer_scripts_and_runtime_staging(self):
+        stage = (DESKTOP_DIR / "stage-runtime.py").read_text(encoding="utf-8")
+        for required in ("'voices'", "'parakeet_dysarthria'", "'qwen3'", "'chatterbox'", "'s3tokenizer'", "'soprano'", "'whisper'"):
+            self.assertIn(required, stage)
+
+        swift_src = (DESKTOP_DIR / "mac-installer.swift").read_text(encoding="utf-8")
+        self.assertIn("CC_SHA256", swift_src)
+        self.assertIn("/usr/bin/tar", swift_src)
+        self.assertIn("/usr/bin/curl", swift_src)
+        self.assertIn("com.apple.quarantine", swift_src)
+        self.assertIn("downloadsDirectory", swift_src)
+
+        mac_builder = (DESKTOP_DIR / "build-mac-installer.py").read_text(encoding="utf-8")
+        self.assertIn("Install-AstroSage-macOS-AppleSilicon.dmg", mac_builder)
+        self.assertIn("GITHUB_ASSET_LIMIT_BYTES", mac_builder)
+        self.assertIn("astrosage-mac-arm64-app.tar.gz", mac_builder)
+        self.assertIn("AstroSage-1.0.0-Apple-Silicon.dmg", mac_builder)
+
+        pkg_cjs = (DESKTOP_DIR / "package.cjs").read_text(encoding="utf-8")
+        self.assertIn("LSMinimumSystemVersion: '14.0'", pkg_cjs)
+
 
 if __name__ == "__main__":
     unittest.main()
