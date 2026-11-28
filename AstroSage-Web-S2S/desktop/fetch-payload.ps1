@@ -17,12 +17,8 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-# Enable TLS 1.2 + TLS 1.3 for Windows PowerShell 5.1 HTTPS compatibility
-try {
-  [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12 -bor 12288
-} catch {
-  [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
-}
+# Enable TLS 1.2 for universal Windows 10/11 PowerShell 5.1 HTTPS compatibility
+[System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
 
 $LogDir = Join-Path $env:LOCALAPPDATA "AstroSage"
 New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
@@ -74,6 +70,7 @@ function Invoke-NativeTool([string]$FilePath, [string[]]$ArgumentList, [int]$Tim
     try { $proc.Kill() } catch {}
     return @{ ExitCode = -1; StdOut = ""; StdErr = "Timed out waiting for $FilePath" }
   }
+  $proc.WaitForExit()
   return @{
     ExitCode = $proc.ExitCode
     StdOut   = $stdoutTask.GetAwaiter().GetResult()
@@ -538,7 +535,7 @@ try {
   Write-Log "ERROR: $errText"
   if ($ErrorLogPath) {
     try {
-      Set-Content -LiteralPath $ErrorLogPath -Value $errText -Encoding UTF8
+      [System.IO.File]::WriteAllText($ErrorLogPath, $errText, [System.Text.Encoding]::ASCII)
     } catch {}
   }
   exit 1

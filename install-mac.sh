@@ -19,7 +19,10 @@ if [[ "$ARCH" != "arm64" ]] && [[ "$(sysctl -in sysctl.proc_translated 2>/dev/nu
   exit 1
 fi
 
-if [[ -w "/Applications" ]] && { [[ ! -e "/Applications/AstroSage.app" ]] || [[ -w "/Applications/AstroSage.app" ]]; }; then
+if [[ -n "${ASTROSAGE_DEST_APP:-}" ]]; then
+  DEST_APP="$ASTROSAGE_DEST_APP"
+  mkdir -p "$(dirname "$DEST_APP")"
+elif [[ -w "/Applications" ]] && { [[ ! -e "/Applications/AstroSage.app" ]] || [[ -w "/Applications/AstroSage.app" ]]; }; then
   DEST_APP="/Applications/AstroSage.app"
 else
   mkdir -p "$HOME/Applications"
@@ -27,7 +30,7 @@ else
 fi
 echo "Install target: $DEST_APP"
 
-CACHE_DIR="$HOME/Library/Caches/AstroSageSetup"
+CACHE_DIR="${ASTROSAGE_CACHE_DIR:-$HOME/Library/Caches/AstroSageSetup}"
 STAGE_DIR="$CACHE_DIR/Staging"
 mkdir -p "$CACHE_DIR"
 
@@ -60,7 +63,12 @@ fetch_part() {
     exit 1
   fi
 
-  for local_dir in "$HOME/Downloads" "$HOME/Desktop" "$PWD"; do
+  local search_dirs=("$HOME/Downloads" "$HOME/Desktop" "$PWD")
+  if [[ -n "${ASTROSAGE_LOCAL_DIR:-}" ]]; then
+    search_dirs=("$ASTROSAGE_LOCAL_DIR" "${search_dirs[@]}")
+  fi
+
+  for local_dir in "${search_dirs[@]}"; do
     if [[ -f "${local_dir}/${fname}" ]] && verify_sha "${local_dir}/${fname}" "$expected"; then
       echo "Reusing verified local ${local_dir}/${fname}" >&2
       echo "${local_dir}/${fname}"
@@ -91,12 +99,16 @@ fetch_part() {
 
 APP_PARTS=()
 while IFS= read -r fname; do
-  [[ -n "$fname" ]] && APP_PARTS+=("$fname")
+  if [[ -n "$fname" ]]; then
+    APP_PARTS+=("$fname")
+  fi
 done < <(awk '$2 ~ /^astrosage-mac-arm64-app\.tar\.gz\.part-/ { print $2 }' "$SUMS_FILE")
 
 MODEL_PARTS=()
 while IFS= read -r fname; do
-  [[ -n "$fname" ]] && MODEL_PARTS+=("$fname")
+  if [[ -n "$fname" ]]; then
+    MODEL_PARTS+=("$fname")
+  fi
 done < <(awk '$2 ~ /^astrosage-llm-8b\.part-/ { print $2 }' "$SUMS_FILE")
 
 if [[ "${#APP_PARTS[@]}" -eq 0 ]] || [[ "${#MODEL_PARTS[@]}" -eq 0 ]]; then
@@ -117,7 +129,9 @@ for cand in \
   fi
 done
 
-osascript -e 'tell application "AstroSage" to quit' >/dev/null 2>&1 || true
+if [[ -z "${ASTROSAGE_SKIP_OPEN:-}" ]]; then
+  osascript -e 'tell application "AstroSage" to quit' >/dev/null 2>&1 || true
+fi
 
 DOWNLOADED_APP=()
 idx=0
@@ -133,7 +147,9 @@ echo "Extracting AstroSage.app..."
 cat "${DOWNLOADED_APP[@]}" | tar -xzf - -C "$STAGE_DIR"
 
 for p in "${DOWNLOADED_APP[@]}"; do
-  [[ "$p" == "${CACHE_DIR}/"* ]] && rm -f "$p"
+  if [[ "$p" == "${CACHE_DIR}/"* ]]; then
+    rm -f "$p"
+  fi
 done
 
 STAGED_APP="${STAGE_DIR}/AstroSage.app"
@@ -165,14 +181,26 @@ else
   fi
   mv -f "${BLOB_DEST}.assembling" "$BLOB_DEST"
   for p in "${DOWNLOADED_MODEL[@]}"; do
-    [[ "$p" == "${CACHE_DIR}/"* ]] && rm -f "$p"
+    if [[ "$p" == "${CACHE_DIR}/"* ]]; then
+      rm -f "$p"
+    fi
   done
 fi
 
 echo "Installing into ${DEST_APP}..."
 xattr -dr com.apple.quarantine "$STAGED_APP" >/dev/null 2>&1 || true
-rm -rf "$DEST_APP"
-ditto "$STAGED_APP" "$DEST_APP"
+if ! { rm -rf "$DEST_APP" && ditto "$STAGED_APP" "$DEST_APP"; }; then
+  if [[ -z "${ASTROSAGE_DEST_APP:-}" ]] && [[ "$DEST_APP" != "$HOME/Applications/AstroSage.app" ]]; then
+    echo "Cannot replace $DEST_APP; installing into $HOME/Applications/AstroSage.app instead..."
+    mkdir -p "$HOME/Applications"
+    DEST_APP="$HOME/Applications/AstroSage.app"
+    rm -rf "$DEST_APP"
+    ditto "$STAGED_APP" "$DEST_APP"
+  else
+    echo "ERROR: Could not install AstroSage.app into $DEST_APP."
+    exit 1
+  fi
+fi
 xattr -dr com.apple.quarantine "$DEST_APP" >/dev/null 2>&1 || true
 
 if ! codesign --verify --deep --strict "$DEST_APP" >/dev/null 2>&1; then
@@ -181,9 +209,12 @@ if ! codesign --verify --deep --strict "$DEST_APP" >/dev/null 2>&1; then
 fi
 
 rm -rf "$STAGE_DIR"
+rm -f "$SUMS_FILE"
 rmdir "$CACHE_DIR" >/dev/null 2>&1 || true
 
 echo ""
 echo "AstroSage installed cleanly at: $DEST_APP"
-echo "Launching AstroSage..."
-open "$DEST_APP"
+if [[ -z "${ASTROSAGE_SKIP_OPEN:-}" ]]; then
+  echo "Launching AstroSage..."
+  open "$DEST_APP"
+fi

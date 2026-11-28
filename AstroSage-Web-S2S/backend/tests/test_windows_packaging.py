@@ -181,6 +181,7 @@ class TestWindowsDesktopPackagingScripts(unittest.TestCase):
 
         win_oneline = (ROOT_DIR.parent / "install-windows.ps1").read_text(encoding="utf-8")
         self.assertIn("SHA256SUMS-Windows-x64.txt", win_oneline)
+        self.assertIn("-OutFile $sumsPath", win_oneline)
         self.assertIn("astrosage-win64-app.zip", win_oneline)
 
         from tts import ProfessionalTTS

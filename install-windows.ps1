@@ -5,12 +5,7 @@ Run in PowerShell:
   irm https://raw.githubusercontent.com/RitvikChunamari/AstroSage/main/install-windows.ps1 | iex
 #>
 $ErrorActionPreference = "Stop"
-
-try {
-  [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12 -bor 12288
-} catch {
-  [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
-}
+[System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
 
 $Repo = if ($env:ASTROSAGE_REPO) { $env:ASTROSAGE_REPO } else { "RitvikChunamari/AstroSage" }
 $Tag = if ($env:ASTROSAGE_TAG) { $env:ASTROSAGE_TAG } else { "v1.0.0" }
@@ -26,7 +21,11 @@ Write-Host "Install target: $InstallRoot"
 
 New-Item -ItemType Directory -Path $CacheDir -Force | Out-Null
 
-$sumsText = (Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/SHA256SUMS-Windows-x64.txt").Content
+# Download to file first so PowerShell 5.1 never returns byte[] for application/octet-stream assets.
+$sumsPath = Join-Path $CacheDir "SHA256SUMS-Windows-x64.txt"
+Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/SHA256SUMS-Windows-x64.txt" -OutFile $sumsPath
+$sumsText = Get-Content -LiteralPath $sumsPath -Raw -Encoding UTF8
+
 $hashes = @{}
 foreach ($line in ($sumsText -split "`r?`n")) {
   if ($line -match '^\s*([0-9a-fA-F]{64})\s+(.+?)\s*$') {
@@ -88,7 +87,7 @@ $startLnk.WorkingDirectory = $InstallRoot
 $startLnk.IconLocation = "$appExe,0"
 $startLnk.Save()
 
-Remove-Item -LiteralPath $manifestPath, $fetchScriptPath -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $sumsPath, $manifestPath, $fetchScriptPath -Force -ErrorAction SilentlyContinue
 Write-Host ""
 Write-Host "AstroSage installed cleanly into $InstallRoot!"
 Write-Host "Launching AstroSage..."
