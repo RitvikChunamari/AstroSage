@@ -812,7 +812,13 @@ export function useS2SVoiceSession({
       }
       mediaStreamRef.current = stream;
 
-      const audioContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      let audioContext;
+      try {
+        audioContext = new AudioCtx({ sampleRate: 16000 });
+      } catch {
+        audioContext = new AudioCtx();
+      }
       if (audioContext.state === 'suspended') await audioContext.resume();
       audioContextRef.current = audioContext;
       ensurePcmPlayer().warmup();

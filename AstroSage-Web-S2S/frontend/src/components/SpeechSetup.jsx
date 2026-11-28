@@ -58,10 +58,35 @@ export default function SpeechSetup({ onClose }) {
     try {
       stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:false,autoGainControl:false}});
       if (!dialog.current?.open) { stream.getTracks().forEach(t=>t.stop()); return; }
-      const context = new AudioContext({sampleRate:16000});
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      let context;
+      try {
+        context = new AudioCtx({ sampleRate: 16000 });
+      } catch {
+        context = new AudioCtx();
+      }
+      if (context.state === 'suspended') await context.resume();
       const processor = context.createScriptProcessor(1024,1,1);
       samples.current = []; setAudio(null); setPreview('');
-      processor.onaudioprocess = event => samples.current.push(new Float32Array(event.inputBuffer.getChannelData(0)));
+      processor.onaudioprocess = event => {
+        const raw = event.inputBuffer.getChannelData(0);
+        if (context.sampleRate && context.sampleRate !== 16000) {
+          const ratio = context.sampleRate / 16000;
+          const outLen = Math.floor(raw.length / ratio);
+          const resampled = new Float32Array(outLen);
+          for (let i = 0; i < outLen; i++) {
+            const pos = i * ratio;
+            const idx = Math.floor(pos);
+            const frac = pos - idx;
+            const s0 = raw[idx];
+            const s1 = idx + 1 < raw.length ? raw[idx + 1] : s0;
+            resampled[i] = s0 + (s1 - s0) * frac;
+          }
+          samples.current.push(resampled);
+        } else {
+          samples.current.push(new Float32Array(raw));
+        }
+      };
       context.createMediaStreamSource(stream).connect(processor); processor.connect(context.destination);
       capture.current = {stream,context,processor,timer:setTimeout(stop,59000)};
       setRecording(true);

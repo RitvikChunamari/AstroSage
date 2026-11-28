@@ -112,7 +112,24 @@ def _ensure_model_parts(blob_src: Path, out_dir: Path) -> list[dict]:
     return _split_file(blob_src, out_dir, "astrosage-llm-8b")
 
 
+def _clean_bundle_mutable_files(app_path: Path) -> None:
+    """Remove caches and Ollama metadata files so codesign seals stay clean."""
+    rt = app_path / "Contents" / "Resources" / "runtime"
+    if not rt.is_dir():
+        return
+    for dirty_dir in list(rt.rglob("__pycache__")):
+        if dirty_dir.is_dir():
+            shutil.rmtree(dirty_dir, ignore_errors=True)
+    for dirty_file in list(rt.rglob("*.pyc")) + list(rt.rglob(".DS_Store")):
+        if dirty_file.is_file():
+            dirty_file.unlink(missing_ok=True)
+    for meta_dir in (rt / "models" / "metadata", rt / "models" / "manifests-v2"):
+        if meta_dir.exists():
+            shutil.rmtree(meta_dir, ignore_errors=True)
+
+
 def _sign_app(app_path: Path) -> None:
+    _clean_bundle_mutable_files(app_path)
     subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app_path)], check=True)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app_path)], check=True)
 
@@ -150,7 +167,9 @@ def _build_native_installer_app(manifest: dict, stage_dir: Path) -> Path:
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0.0</string>
   <key>CFBundleVersion</key><string>1</string>
-  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>Install AstroSage checks your Downloads folder for any release files you already downloaded.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>Install AstroSage checks your Desktop folder for any release files you already downloaded.</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
@@ -160,25 +179,56 @@ def _build_native_installer_app(manifest: dict, stage_dir: Path) -> Path:
     (resources / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     swift_src = DESKTOP / "mac-installer.swift"
+    bin_arm64 = macos / "InstallAstroSage-arm64"
+    bin_x64 = macos / "InstallAstroSage-x86_64"
     bin_out = macos / "InstallAstroSage"
-    subprocess.run(
-        [
-            "swiftc",
-            "-O",
-            "-target",
-            "arm64-apple-macosx14.0",
-            "-framework",
-            "AppKit",
-            "-framework",
-            "Foundation",
-            str(swift_src),
-            "-o",
-            str(bin_out),
-        ],
-        check=True,
-    )
+    for target_triple, out_slice in (
+        ("arm64-apple-macosx13.0", bin_arm64),
+        ("x86_64-apple-macosx13.0", bin_x64),
+    ):
+        subprocess.run(
+            [
+                "swiftc",
+                "-O",
+                "-target",
+                target_triple,
+                "-framework",
+                "AppKit",
+                "-framework",
+                "Foundation",
+                str(swift_src),
+                "-o",
+                str(out_slice),
+            ],
+            check=True,
+        )
+    subprocess.run(["lipo", "-create", str(bin_arm64), str(bin_x64), "-output", str(bin_out)], check=True)
+    bin_arm64.unlink(missing_ok=True)
+    bin_x64.unlink(missing_ok=True)
     bin_out.chmod(0o755)
     _sign_app(app_dir)
+
+    readme_first = stage_dir / "README - If Blocked by Gatekeeper.txt"
+    readme_first.write_text(
+        """AstroSage for macOS (Apple Silicon)
+====================================
+
+OPTION 1 (Zero Gatekeeper Prompts — Fastest):
+Open Terminal and run:
+
+  curl -fsSL https://raw.githubusercontent.com/RitvikChunamari/AstroSage/main/install-mac.sh | bash
+
+OPTION 2 (GUI Installer inside this DMG):
+1. Double-click "Install AstroSage.app".
+2. If macOS says "Apple could not verify 'Install AstroSage'":
+   - Click Done.
+   - Open System Settings -> Privacy & Security.
+   - Scroll down and click "Open Anyway" next to "Install AstroSage".
+3. Click "Install AstroSage" and wait for the verified download & install to finish.
+   AstroSage runs 100% offline once installed.
+""",
+        encoding="utf-8",
+    )
     return app_dir
 
 

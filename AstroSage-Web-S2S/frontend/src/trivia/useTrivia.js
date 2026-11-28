@@ -164,7 +164,12 @@ export default function useTrivia() {
           const acquired = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 } });
           if (disposed) { acquired.getTracks().forEach(t => t.stop()); return; }
           stream = acquired;
-          ctx = new AudioContext({ sampleRate: 16000 });
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          try {
+            ctx = new AudioCtx({ sampleRate: 16000 });
+          } catch {
+            ctx = new AudioCtx();
+          }
           await ctx.resume();
           const source = ctx.createMediaStreamSource(stream);
           processor = ctx.createScriptProcessor(1024, 1, 1);
@@ -172,7 +177,23 @@ export default function useTrivia() {
           processor.onaudioprocess = event => {
             const voiceActive = ['answering', 'setup'].includes(stateRef.current.phase);
             if (!voiceActive) { buffers = []; speaking = false; pre.length = 0; return; }
-            const part = new Float32Array(event.inputBuffer.getChannelData(0));
+            const rawPart = event.inputBuffer.getChannelData(0);
+            let part;
+            if (ctx.sampleRate && ctx.sampleRate !== 16000) {
+              const ratio = ctx.sampleRate / 16000;
+              const outLen = Math.floor(rawPart.length / ratio);
+              part = new Float32Array(outLen);
+              for (let i = 0; i < outLen; i++) {
+                const pos = i * ratio;
+                const idx = Math.floor(pos);
+                const frac = pos - idx;
+                const s0 = rawPart[idx];
+                const s1 = idx + 1 < rawPart.length ? rawPart[idx + 1] : s0;
+                part[i] = s0 + (s1 - s0) * frac;
+              }
+            } else {
+              part = new Float32Array(rawPart);
+            }
             const evidence = gate.update(part, speaking);
             if (!speaking && evidence.onset) { speaking = true; started = performance.now(); silence = 0; buffers = [...pre]; }
             if (speaking) {

@@ -15,9 +15,18 @@ const port = () => new Promise((resolve, reject) => {
 });
 function launch(executable, args, env, cwd) {
   const child = spawn(executable, args, { env: { ...process.env, ...env }, cwd, detached: !isWin, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  child.recentLogs = [];
+  const captureChunk = data => {
+    log.write(data);
+    const lines = data.toString('utf8').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    for (const line of lines) {
+      child.recentLogs.push(line);
+      if (child.recentLogs.length > 25) child.recentLogs.shift();
+    }
+  };
   children.add(child);
-  child.stdout.on('data', data => log.write(data));
-  child.stderr.on('data', data => log.write(data));
+  child.stdout.on('data', captureChunk);
+  child.stderr.on('data', captureChunk);
   child.on('error', error => { child.failure = error; log.write(`${error}\n`); });
   child.on('exit', (code, signal) => { children.delete(child); log.write(`Service exited (${code ?? signal})\n`); });
   return child;
@@ -32,14 +41,51 @@ function killChild(child, force = false) {
     }
   }
 }
-async function ready(url, child, timeout = 120000) {
+function normalizeOrigin(value) {
+  if (!value) return '';
+  try { return new URL(value).origin; } catch { return String(value).replace(/\/+$/, ''); }
+}
+function prepareWritableOllamaModels(runtimeModelsDir, userDataDir) {
+  try {
+    const srcManifests = path.join(runtimeModelsDir, 'manifests');
+    const srcBlobs = path.join(runtimeModelsDir, 'blobs');
+    if (!fs.existsSync(srcManifests) || !fs.existsSync(srcBlobs)) return runtimeModelsDir;
+    const mirror = path.join(userDataDir, 'ollama-models');
+    const dstManifests = path.join(mirror, 'manifests');
+    const dstBlobs = path.join(mirror, 'blobs');
+    fs.mkdirSync(mirror, { recursive: true });
+    fs.cpSync(srcManifests, dstManifests, { recursive: true, force: true });
+    let linkNeedsUpdate = true;
+    try {
+      const stat = fs.lstatSync(dstBlobs);
+      if (stat.isSymbolicLink() && path.resolve(fs.readlinkSync(dstBlobs)) === path.resolve(srcBlobs)) {
+        linkNeedsUpdate = false;
+      } else {
+        fs.rmSync(dstBlobs, { recursive: true, force: true });
+      }
+    } catch {}
+    if (linkNeedsUpdate) {
+      fs.symlinkSync(srcBlobs, dstBlobs, isWin ? 'junction' : 'dir');
+    }
+    return mirror;
+  } catch (err) {
+    log?.write(`Falling back to bundled OLLAMA_MODELS (${err.message})\n`);
+    return runtimeModelsDir;
+  }
+}
+async function ready(url, child, timeout = 180000, serviceName = 'local service') {
   const start = Date.now();
   while (Date.now() - start < timeout && !closing) {
-    if (child?.failure || child?.exitCode != null || child?.signalCode != null) throw child.failure || new Error('A local service stopped while starting.');
+    if (child?.failure || child?.exitCode != null || child?.signalCode != null) {
+      const tail = (child?.recentLogs || []).slice(-6).join('\n');
+      const base = child.failure ? child.failure.message : `${serviceName} stopped while starting (exit ${child.exitCode ?? child.signalCode}).`;
+      throw new Error(tail ? `${base}\n\n${tail}` : base);
+    }
     try { const response = await fetch(url, { signal: AbortSignal.timeout(1500) }); if (response.ok) return; } catch {}
     await sleep(300);
   }
-  throw new Error('The local models took too long to start. Quit and try again.');
+  const tail = (child?.recentLogs || []).slice(-6).join('\n');
+  throw new Error(tail ? `The ${serviceName} took too long to start.\n\n${tail}` : 'The local models took too long to start. Quit and try again.');
 }
 async function status(text) {
   if (!window?.isDestroyed()) await window.webContents.executeJavaScript(`document.getElementById('status').textContent=${JSON.stringify(text)}`).catch(() => {});
@@ -60,12 +106,19 @@ async function start() {
   });
   window.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   window.webContents.on('will-navigate', (event, url) => { if (url !== origin && !url.startsWith(`${origin}/`)) event.preventDefault(); });
-  session.defaultSession.setPermissionCheckHandler((contents, permission, requestingOrigin, details) =>
-    contents === window?.webContents && permission === 'media' && requestingOrigin === origin && details.mediaType === 'audio');
+  session.defaultSession.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
+    if (contents !== window?.webContents || permission !== 'media') return false;
+    const reqOrigin = normalizeOrigin(requestingOrigin || contents.getURL());
+    if (!origin || reqOrigin !== origin) return false;
+    const mediaType = details?.mediaType;
+    return !mediaType || mediaType === 'audio' || mediaType === 'unknown';
+  });
   session.defaultSession.setPermissionRequestHandler(async (contents, permission, callback, details) => {
-    let trusted = false;
-    try { trusted = new URL(details.requestingUrl).origin === origin; } catch {}
-    if (contents !== window?.webContents || permission !== 'media' || !trusted || details.mediaTypes?.some(type => type !== 'audio')) return callback(false);
+    const reqOrigin = normalizeOrigin(details?.requestingUrl || contents?.getURL?.());
+    const trusted = Boolean(origin) && reqOrigin === origin;
+    const mediaTypes = Array.isArray(details?.mediaTypes) ? details.mediaTypes : [];
+    const onlyAudio = mediaTypes.length === 0 || mediaTypes.every(type => type === 'audio');
+    if (contents !== window?.webContents || permission !== 'media' || !trusted || !onlyAudio) return callback(false);
     if (isWin) {
       callback(true);
     } else {
@@ -91,8 +144,9 @@ async function start() {
     const ollamaExec = isWin
       ? (fs.existsSync(path.join(runtime, 'ollama', 'ollama.exe')) ? path.join(runtime, 'ollama', 'ollama.exe') : (fs.existsSync(path.join(runtime, 'ollama.exe')) ? path.join(runtime, 'ollama.exe') : 'ollama'))
       : path.join(runtime, 'ollama', 'ollama');
+    const ollamaModelsDir = prepareWritableOllamaModels(path.join(runtime, 'models'), userData);
     const ollamaEnv = {
-      OLLAMA_HOST: `127.0.0.1:${ollamaPort}`, OLLAMA_MODELS: path.join(runtime, 'models'),
+      OLLAMA_HOST: `127.0.0.1:${ollamaPort}`, OLLAMA_MODELS: ollamaModelsDir,
       OLLAMA_KEEP_ALIVE: '30m', OLLAMA_NO_CLOUD: '1', OLLAMA_NUM_PARALLEL: '1',
     };
     if (isWin && path.isAbsolute(ollamaExec)) {
@@ -102,7 +156,7 @@ async function start() {
       ollamaEnv.PATH = [ollamaDir, ollamaLibDir, ollamaVulkanDir, process.env.PATH || ''].filter(Boolean).join(path.delimiter);
     }
     const ollama = launch(ollamaExec, ['serve'], ollamaEnv, userData);
-    await ready(`${ollamaURL}/api/tags`, ollama);
+    await ready(`${ollamaURL}/api/tags`, ollama, 120000, 'local astronomy model engine (Ollama)');
     const backendPort = await port(); origin = `http://127.0.0.1:${backendPort}`;
     await status('Preparing speech and your planetarium…');
     const standaloneWinPython = isWin && fs.existsSync(path.join(python, 'python.exe'));
@@ -129,13 +183,23 @@ async function start() {
       engineEnv.PYTHONNOUSERSITE = '1';
       if (!hasPyvenvCfg) engineEnv.PYTHONHOME = python;
       if (isWin) {
-        engineEnv.PATH = [python, path.join(python, 'DLLs'), path.join(python, 'Scripts'), process.env.PATH || ''].filter(Boolean).join(path.delimiter);
+        const winSite = path.join(python, 'Lib', 'site-packages');
+        engineEnv.PATH = [
+          python,
+          path.join(python, 'DLLs'),
+          path.join(python, 'Scripts'),
+          path.join(runtime, 'ollama', 'lib', 'ollama', 'vulkan'),
+          path.join(winSite, 'espeakng_loader'),
+          path.join(winSite, 'onnxruntime', 'capi'),
+          path.join(winSite, 'ctranslate2'),
+          process.env.PATH || '',
+        ].filter(Boolean).join(path.delimiter);
       }
     }
     if (fs.existsSync(certFile)) engineEnv.SSL_CERT_FILE = certFile;
 
     const engine = launch(pythonExec, ['-s', '-m', 'uvicorn', 'server:app', '--host', '127.0.0.1', '--port', String(backendPort)], engineEnv, backend);
-    await ready(`${origin}/healthz`, engine);
+    await ready(`${origin}/healthz`, engine, 180000, 'speech and planetarium backend');
     if (!closing) {
       fs.writeFileSync(path.join(userData, 'running.json'), JSON.stringify({ origin, ollamaURL, pid: process.pid }));
       await window.loadURL(origin);

@@ -218,6 +218,9 @@ def verify_staged_bundle() -> None:
         OUT / "ollama" / "lib" / "ollama" / "ggml-base.dll",
         OUT / "python" / "python.exe",
         OUT / "python" / "vcruntime140.dll",
+        OUT / "python" / "vcruntime140_1.dll",
+        OUT / "python" / "msvcp140.dll",
+        OUT / "python" / "msvcp140_1.dll",
         OUT / "python" / "Lib" / "site-packages" / "certifi" / "cacert.pem",
         OUT / "python" / "Lib" / "site-packages" / "espeakng_loader" / "espeak-ng.dll",
         OUT / "python" / "Lib" / "site-packages" / "ctranslate2" / "ctranslate2.dll",
@@ -473,10 +476,33 @@ def main() -> None:
     clean_dir(ollama_out)
     link_or_copy_tree(ensure_ollama_win_cache(), ollama_out)
 
-    # 6. Bundled standalone Windows Python 3.12 + win_amd64 dependencies
+    # 6. Bundled standalone Windows Python 3.12 + win_amd64 dependencies + VC++ runtime DLLs
     python_out = OUT / "python"
     clean_dir(python_out)
     link_or_copy_tree(ensure_windows_python_cache(), python_out)
+    req_stamp = python_out / ".req-sha256"
+    if req_stamp.exists():
+        req_stamp.unlink()
+
+    # Copy Visual C++ 2015-2022 redistributable DLLs (MSVCP140, MSVCP140_1, etc.) beside python.exe
+    # so onnxruntime, ctranslate2, and espeak-ng load on clean Windows 10/11 PCs without VC++ redist installed.
+    vc_src_dir = ollama_out / "lib" / "ollama" / "vulkan"
+    vc_dlls = (
+        "msvcp140.dll",
+        "msvcp140_1.dll",
+        "msvcp140_2.dll",
+        "msvcp140_atomic_wait.dll",
+        "msvcp140_codecvt_ids.dll",
+        "concrt140.dll",
+        "vccorlib140.dll",
+        "vcruntime140.dll",
+        "vcruntime140_1.dll",
+        "vcruntime140_threads.dll",
+    )
+    for dll_name in vc_dlls:
+        src_dll = vc_src_dir / dll_name
+        if src_dll.is_file():
+            link_or_copy(src_dll, python_out / dll_name)
 
     # 7. Launchers & Verification
     write_windows_launchers()

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -186,6 +187,28 @@ def main() -> None:
 
     print("5/6 Compiling native Windows Setup wizard (Install-AstroSage-Windows-x64.exe)...", flush=True)
     makensis = _find_makensis()
+    win_manifest_path = ISO_STAGE / "windows-manifest.json"
+    win_manifest = {
+        "appName": "AstroSage",
+        "version": "1.0.0",
+        "releaseBaseUrl": args.release_url,
+        "repo": "RitvikChunamari/AstroSage",
+        "tag": "v1.0.0",
+        "appZip": {
+            "name": gh_app_zip.name,
+            "sha256": app_zip_sha,
+            "size": gh_app_zip.stat().st_size,
+        },
+        "modelBlobName": MODEL_BLOB_NAME,
+        "modelSha256": full_model_sha,
+        "modelSize": blob_src.stat().st_size,
+        "modelParts": [
+            {"name": p.name, "sha256": sha, "size": p.stat().st_size}
+            for p, sha in parts
+        ],
+    }
+    win_manifest_path.write_text(json.dumps(win_manifest, indent=2) + "\n", encoding="utf-8")
+
     out_exe = ISO_STAGE / "Install AstroSage.exe"
     subprocess.run(
         [
@@ -193,16 +216,13 @@ def main() -> None:
             f"-DOUT_EXE={out_exe}",
             f"-DICON_PATH={DESKTOP / 'icon.ico'}",
             f"-DFETCH_PS1={DESKTOP / 'fetch-payload.ps1'}",
+            f"-DMANIFEST_JSON={win_manifest_path}",
             f"-DRELEASE_BASE_URL={args.release_url}",
-            f"-DAPP_ZIP_SHA256={app_zip_sha}",
-            f"-DPART0_SHA256={parts[0][1]}",
-            f"-DPART1_SHA256={parts[1][1]}",
-            f"-DPART2_SHA256={parts[2][1]}",
-            f"-DMODEL_SHA256={full_model_sha}",
             str(DESKTOP / "installer.nsi"),
         ],
         check=True,
     )
+    win_manifest_path.unlink(missing_ok=True)
     if not out_exe.is_file():
         raise RuntimeError(f"Expected compiled setup wizard at {out_exe}")
 

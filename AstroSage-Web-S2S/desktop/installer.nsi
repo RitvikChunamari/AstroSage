@@ -10,9 +10,6 @@ ManifestDPIAware true
 !define APP_PUBLISHER "AstroSage"
 !define APP_EXE "AstroSage.exe"
 !define MODEL_BLOB "sha256-4b0836f5386582ed84c5cc20bf11610daa7b26cbd6294b28cb3ee3715702764e"
-!ifndef MODEL_SHA256
-  !define MODEL_SHA256 "4b0836f5386582ed84c5cc20bf11610daa7b26cbd6294b28cb3ee3715702764e"
-!endif
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
 
 !ifndef RELEASE_BASE_URL
@@ -21,17 +18,8 @@ ManifestDPIAware true
 !ifndef FETCH_PS1
   !define FETCH_PS1 "fetch-payload.ps1"
 !endif
-!ifndef APP_ZIP_SHA256
-  !error "APP_ZIP_SHA256 must be passed to makensis."
-!endif
-!ifndef PART0_SHA256
-  !error "PART0_SHA256 must be passed to makensis."
-!endif
-!ifndef PART1_SHA256
-  !error "PART1_SHA256 must be passed to makensis."
-!endif
-!ifndef PART2_SHA256
-  !error "PART2_SHA256 must be passed to makensis."
+!ifndef MANIFEST_JSON
+  !error "MANIFEST_JSON must be passed to makensis."
 !endif
 
 Name "${APP_NAME} ${APP_VERSION}"
@@ -75,6 +63,7 @@ Section "${APP_NAME}" SecMain
 
   InitPluginsDir
   File "/oname=$PLUGINSDIR\fetch-payload.ps1" "${FETCH_PS1}"
+  File "/oname=$PLUGINSDIR\manifest.json" "${MANIFEST_JSON}"
 
   ; Normalize directories so trailing backslashes never escape Windows CLI quotes
   StrCpy $1 "$EXEDIR"
@@ -89,10 +78,19 @@ Section "${APP_NAME}" SecMain
   ${EndIf}
 
   DetailPrint "Installing AstroSage runtime and offline 8B astronomy brain..."
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\fetch-payload.ps1" -InstallDir "$2" -ExeDir "$1" -ReleaseBaseUrl "${RELEASE_BASE_URL}" -AppZipSha256 "${APP_ZIP_SHA256}" -Part0Sha256 "${PART0_SHA256}" -Part1Sha256 "${PART1_SHA256}" -Part2Sha256 "${PART2_SHA256}" -ModelBlobName "${MODEL_BLOB}" -ModelSha256 "${MODEL_SHA256}"'
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\fetch-payload.ps1" -InstallDir "$2" -ExeDir "$1" -ManifestPath "$PLUGINSDIR\manifest.json" -ErrorLogPath "$PLUGINSDIR\error.txt"'
   Pop $0
   ${If} $0 != 0
-    MessageBox MB_ICONSTOP|MB_OK "AstroSage setup could not complete (exit code $0).$\r$\n$\r$\nCheck your internet connection and free disk space (~12 GB needed for initial setup), then run Setup again—verified files are cached to resume automatically."
+    StrCpy $4 "Check your internet connection and free disk space (~11 GB needed for initial setup), then run Setup again—verified files are cached to resume automatically."
+    ${If} ${FileExists} "$PLUGINSDIR\error.txt"
+      FileOpen $5 "$PLUGINSDIR\error.txt" r
+      FileRead $5 $6
+      FileClose $5
+      ${If} $6 != ""
+        StrCpy $4 "$6"
+      ${EndIf}
+    ${EndIf}
+    MessageBox MB_ICONSTOP|MB_OK "AstroSage setup could not complete (exit code $0).$\r$\n$\r$\n$4$\r$\n$\r$\nDetails saved to: $LOCALAPPDATA\AstroSage\install.log"
     Abort "AstroSage installation failed."
   ${EndIf}
 

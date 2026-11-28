@@ -58,7 +58,7 @@ def _resolve_parakeet_dysarthria_model() -> Optional[str] if False else str | No
     candidates.extend([
         here.parent / "parakeet_dysarthria",
         here / "models" / "parakeet_dysarthria",
-        Path("/Users/ritvik/Applications/AstroSage.app/Contents/Resources/runtime/parakeet_dysarthria"),
+        Path.home() / "Applications" / "AstroSage.app" / "Contents" / "Resources" / "runtime" / "parakeet_dysarthria",
     ])
     for cand in candidates:
         if cand.is_dir() and (cand / "config.json").is_file() and (cand / "model.safetensors").is_file():
@@ -134,12 +134,21 @@ def _get_faster_model():
     if _faster_model_instance is None and HAS_FASTER:
         model_name = os.getenv('ASTROSAGE_WHISPER_CT2_MODEL') or os.getenv('ASTROSAGE_WHISPER_MODEL', 'small.en')
         candidate = Path(model_name)
-        if candidate.exists() and candidate.is_dir() and not (candidate / 'model.bin').exists():
+        is_local_ct2 = candidate.exists() and candidate.is_dir() and (candidate / 'model.bin').exists()
+        if candidate.exists() and candidate.is_dir() and not is_local_ct2:
             logger.warning('Whisper directory %s has no CTranslate2 model.bin; falling back to small.en', candidate)
             model_name = 'small.en'
         device = os.getenv('ASTROSAGE_WHISPER_DEVICE', 'cpu')
         compute_type = os.getenv('ASTROSAGE_WHISPER_COMPUTE_TYPE', 'int8')
-        _faster_model_instance = WhisperModel(model_name, device=device, compute_type=compute_type)
+        kwargs = {'device': device, 'compute_type': compute_type}
+        if is_local_ct2:
+            try:
+                import inspect
+                if 'local_files_only' in inspect.signature(WhisperModel.__init__).parameters:
+                    kwargs['local_files_only'] = True
+            except (TypeError, ValueError):
+                pass
+        _faster_model_instance = WhisperModel(model_name, **kwargs)
     return _faster_model_instance
 
 def _resolve_default_whisper_model(hub_base: Path | None = None) -> str:

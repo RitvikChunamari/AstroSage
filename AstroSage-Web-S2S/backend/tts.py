@@ -1,9 +1,11 @@
 """Local speech engines for AstroSage: Soprano-80M streaming primary + Qwen3/Kokoro fallbacks."""
 import asyncio
+import importlib.util
 import io
 import logging
 import os
 import re
+import sys
 import threading
 import wave
 from collections import OrderedDict
@@ -30,6 +32,17 @@ from services.voice_characters import (
 
 logger = logging.getLogger("uvicorn.error")
 _MODEL_LOAD_LOCK = threading.Lock()
+
+
+def _has_mlx_audio() -> bool:
+    """Return True when Apple Silicon MLX and mlx_audio packages are importable."""
+    try:
+        return (
+            importlib.util.find_spec("mlx") is not None
+            and importlib.util.find_spec("mlx_audio") is not None
+        )
+    except Exception:
+        return False
 
 
 def _resolve_hf_snapshot(
@@ -1790,19 +1803,33 @@ class ProfessionalTTS:
         env_engine = os.getenv("ASTROSAGE_VOICE_ENGINE", "").strip().lower()
         self.active_character = normalize_character_id(os.getenv("ASTROSAGE_VOICE_CHARACTER", "astrosage"))
         char_engine = get_voice_character(self.active_character).get("engine") or "kokoro"
-        if env_engine in self.SUPPORTED_ENGINES:
-            self.active_engine = env_engine
-        elif char_engine in self.SUPPORTED_ENGINES:
-            self.active_engine = char_engine
-        else:
-            self.active_engine = "kokoro"
         self._soprano_tts: Optional[SopranoTTS] = None
         self._chatterbox_tts: Optional[ChatterboxTTS] = None
         self._qwen_tts: Optional[Qwen3TTS] = None
+        if env_engine in self.SUPPORTED_ENGINES:
+            self.active_engine = self._resolve_available_engine(env_engine)
+        elif char_engine in self.SUPPORTED_ENGINES:
+            self.active_engine = self._resolve_available_engine(char_engine)
+        else:
+            self.active_engine = "kokoro"
         if self.active_engine == "chatterbox":
             self._ensure_chatterbox().set_character(self.active_character)
         elif self.active_engine == "qwen3":
             self._ensure_qwen3().set_character(self.active_character)
+
+    def _resolve_available_engine(self, engine_id: str) -> str:
+        """Use Kokoro character presets cleanly on platforms without Apple Silicon MLX."""
+        if engine_id == "kokoro":
+            return "kokoro"
+        if engine_id == "soprano" and self._soprano_tts is not None:
+            return "soprano"
+        if engine_id == "chatterbox" and self._chatterbox_tts is not None:
+            return "chatterbox"
+        if engine_id == "qwen3" and self._qwen_tts is not None:
+            return "qwen3"
+        if _has_mlx_audio():
+            return engine_id
+        return "kokoro"
 
     @property
     def supports_streaming(self) -> bool:
@@ -1837,7 +1864,7 @@ class ProfessionalTTS:
         cid = normalize_character_id(character_id)
         self.active_character = cid
         spec = get_voice_character(cid)
-        target_engine = spec.get("engine", "soprano")
+        target_engine = self._resolve_available_engine(spec.get("engine", "soprano"))
         if target_engine == "chatterbox":
             self.active_engine = "chatterbox"
             self._ensure_chatterbox().set_character(cid)
@@ -1859,11 +1886,12 @@ class ProfessionalTTS:
     async def prewarm_character(self, character_id: Optional[str]) -> None:
         cid = normalize_character_id(character_id)
         spec = get_voice_character(cid)
-        if spec.get("engine") == "chatterbox":
+        target_engine = self._resolve_available_engine(spec.get("engine", "kokoro"))
+        if target_engine == "chatterbox":
             await self._ensure_chatterbox().prewarm_character(cid)
-        elif spec.get("engine") == "qwen3":
+        elif target_engine == "qwen3":
             await self._ensure_qwen3().prewarm_character(cid)
-        elif spec.get("engine") == "kokoro":
+        elif target_engine == "kokoro":
             await asyncio.get_running_loop().run_in_executor(self.executor, self._load)
         else:
             await self._ensure_soprano().initialize()
@@ -1888,6 +1916,22 @@ class ProfessionalTTS:
             import onnxruntime as ort
             from kokoro_onnx import Kokoro
             from kokoro_onnx.config import EspeakConfig
+            espeak_data = os.getenv('ASTROSAGE_ESPEAK_DATA')
+            espeak_lib = None
+            try:
+                import espeakng_loader
+                if sys.platform == "win32":
+                    try:
+                        espeakng_loader.make_library_available()
+                    except Exception:
+                        pass
+                candidate_lib = espeakng_loader.get_library_path()
+                if candidate_lib and Path(candidate_lib).is_file():
+                    espeak_lib = candidate_lib
+                if not (espeak_data and (Path(espeak_data) / 'phontab').is_file()):
+                    espeak_data = espeakng_loader.get_data_path()
+            except Exception:
+                pass
             options = ort.SessionOptions()
             # Avoid competing with the language model for every CPU core.
             options.intra_op_num_threads = 4
@@ -1898,7 +1942,7 @@ class ProfessionalTTS:
             )
             self.model = Kokoro.from_session(
                 session, str(self.base_dir / 'voices-v1.0.bin'),
-                espeak_config=EspeakConfig(data_path=os.getenv('ASTROSAGE_ESPEAK_DATA')),
+                espeak_config=EspeakConfig(lib_path=espeak_lib, data_path=espeak_data),
             )
             if self.voice not in self.model.get_voices():
                 # Fallback to first available expressive voice if specified voice missing

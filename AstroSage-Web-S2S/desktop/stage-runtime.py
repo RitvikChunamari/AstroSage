@@ -5,7 +5,7 @@ import shutil, subprocess, json, os, argparse
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'desktop' / 'runtime'
 OUT.mkdir(exist_ok=True)
-EXISTING_APP_RUNTIME = Path('/Users/ritvik/Applications/AstroSage.app/Contents/Resources/runtime')
+EXISTING_APP_RUNTIME = Path.home() / 'Applications' / 'AstroSage.app' / 'Contents' / 'Resources' / 'runtime'
 
 
 def copytree(src, dest, replace=False):
@@ -158,5 +158,16 @@ elif EXISTING_APP_RUNTIME.joinpath('ollama').is_dir():
     copytree(EXISTING_APP_RUNTIME / 'ollama', OUT / 'ollama', replace=True)
 elif not (OUT / 'ollama').is_dir():
     raise RuntimeError('Missing Ollama.app runtime directory')
+
+# Strip mutable caches/metadata inside runtime/ so Electron bundle code signatures stay spotless.
+for dirty_dir in list(OUT.rglob('__pycache__')):
+    if dirty_dir.is_dir():
+        shutil.rmtree(dirty_dir, ignore_errors=True)
+for dirty_file in list(OUT.rglob('*.pyc')) + list(OUT.rglob('.DS_Store')):
+    if dirty_file.is_file():
+        dirty_file.unlink(missing_ok=True)
+for meta_dir in (OUT / 'models' / 'metadata', OUT / 'models' / 'manifests-v2'):
+    if meta_dir.exists():
+        shutil.rmtree(meta_dir, ignore_errors=True)
 
 print('Runtime staged cleanly:', OUT, flush=True)

@@ -1,4 +1,5 @@
 import os
+import sys
 import io
 import re
 import json
@@ -9,7 +10,38 @@ import ssl
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
+from pathlib import Path
 from threading import Lock
+
+_WIN_DLL_HANDLES = []
+
+
+def _register_windows_dll_dirs():
+    """Ensure bundled VC++, ONNX Runtime, CTranslate2, and eSpeak DLLs resolve on clean Windows PCs."""
+    if sys.platform != "win32" or not hasattr(os, "add_dll_directory"):
+        return
+    py_root = Path(sys.executable).resolve().parent
+    site_packages = py_root / "Lib" / "site-packages"
+    runtime_root = py_root.parent
+    candidates = [
+        py_root,
+        py_root / "DLLs",
+        runtime_root / "ollama" / "lib" / "ollama" / "vulkan",
+        runtime_root / "ollama" / "lib" / "ollama",
+        site_packages / "espeakng_loader",
+        site_packages / "onnxruntime" / "capi",
+        site_packages / "ctranslate2",
+        site_packages / "_soundfile_data",
+    ]
+    for folder in candidates:
+        if folder.is_dir():
+            try:
+                _WIN_DLL_HANDLES.append(os.add_dll_directory(str(folder)))
+            except OSError:
+                pass
+
+
+_register_windows_dll_dirs()
 import numpy as np
 import random
 import certifi
@@ -106,6 +138,7 @@ model_updater = AstroSageModelUpdater()
 trivia_bank = TriviaBank()
 daily_task = None
 stt_warmup_task = None
+llm_warmup_task = None
 MIN_STOCKED_TRIVIA = int(os.getenv("ASTROSAGE_MIN_STOCKED_TRIVIA", "40"))
 
 
@@ -128,16 +161,22 @@ async def daily_discoveries():
         await asyncio.sleep(24 * 60 * 60)
 
 
+async def _warmup_llm_background():
+    try:
+        await AstroSageLLM().warmup("experienced_astrophysicist")
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logging.getLogger("uvicorn.error").warning("AI warmup unavailable; offline trivia remains available: %s", exc)
+
+
 @app.on_event("startup")
 async def startup_event():
     ensure_stt_executor()
-    global daily_task, stt_warmup_task
+    global daily_task, stt_warmup_task, llm_warmup_task
     stt_warmup_task = asyncio.create_task(asyncio.to_thread(warmup_stt))
     await tts.initialize()
-    try:
-        await AstroSageLLM().warmup("experienced_astrophysicist")
-    except Exception as exc:
-        logging.getLogger("uvicorn.error").warning("AI warmup unavailable; offline trivia remains available: %s", exc)
+    llm_warmup_task = asyncio.create_task(_warmup_llm_background())
     daily_task = asyncio.create_task(daily_discoveries())
     asyncio.create_task(model_updater.check_for_updates())
 
@@ -146,6 +185,9 @@ async def shutdown_event():
     if stt_warmup_task and not stt_warmup_task.done():
         stt_warmup_task.cancel()
         await asyncio.gather(stt_warmup_task, return_exceptions=True)
+    if llm_warmup_task and not llm_warmup_task.done():
+        llm_warmup_task.cancel()
+        await asyncio.gather(llm_warmup_task, return_exceptions=True)
     if daily_task:
         daily_task.cancel()
         await asyncio.gather(daily_task, return_exceptions=True)
