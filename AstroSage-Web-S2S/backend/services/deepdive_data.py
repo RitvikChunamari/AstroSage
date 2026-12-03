@@ -12,7 +12,7 @@ Each topic contains pre-saved high-resolution local imagery, chaptered narrative
 tailored for Kokoro-82M neural TTS spoken delivery, verified scientific dossiers,
 and interactive inquiry prompts.
 """
-from typing import Dict, List, Any
+from typing import Any, Dict, List, Optional
 
 DEEP_DIVE_TOPICS: List[Dict[str, Any]] = [
     {
